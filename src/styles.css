@@ -465,6 +465,8 @@ iframe.pdf{width:100%;height:72vh;border:1px solid var(--rule);border-radius:5px
 .field-h .ts{font-size:14px;padding:0}
 .nocourse{font-weight:400}
 .live-top.paused .bigtime{color:var(--muted)}
+/* The recording page's title box: its long hint fits on a phone (commit 293dcc9). */
+.live-meta input::placeholder{font-size:13px;font-weight:500}
 /* The sample build's label stays clear of the player bar. */
 body:has(.player) .mock-pill{bottom:92px}
 
