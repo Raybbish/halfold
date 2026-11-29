@@ -69,10 +69,11 @@ function ProfileFields() {
   </>;
 }
 
-/* Laid out as in the Studio design of 2026-11-25 (welcomePage() in its 74-billing.js), without its promo code field. */
+/* Laid out as in the Studio design of 2026-11-25 (welcomePage() in its 74-billing.js), without its promo code field.
+   "Skip to my lectures" in the top bar skips the step too, or the home page would bring the student straight back here. */
 export function Welcome() {
   fresh();
-  return <PubShell minimal back="#/home" backLabel="Skip to my lectures"><div className="wrap page"><div className="narrow tight"><span className="meta" data-notr="">Your profile</span><h1>{t("Where do you study?")}</h1>
+  return <PubShell minimal back="#/home" backLabel="Skip to my lectures" onBack={skipProfile}><div className="wrap page"><div className="narrow tight"><span className="meta" data-notr="">Your profile</span><h1>{t("Where do you study?")}</h1>
     <p className="sub">{t("This puts you with classmates on the same courses, so the notes they share are easy to find. You can skip it and fill it in later in Settings.")}</p>
     <form className="form section welcome" onSubmit={e => { e.preventDefault(); saveProfile(true); }}>
       <ProfileFields />

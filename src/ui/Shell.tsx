@@ -49,10 +49,10 @@ export function Shell({ active, children }: { active: string; children: ReactNod
 }
 
 /* Public pages: the landing page, sign-in and the first-visit step (minimal: a way back and the language), Help, Privacy
-   and a shared lecture. jump: the two in-page links of the landing page. */
-export function PubShell({ children, jump, minimal, back, backLabel, top, cta }: { children: ReactNode; jump?: boolean; minimal?: boolean; back?: string; backLabel?: string; top?: ReactNode; cta?: ReactNode }) {
+   and a shared lecture. jump: the two in-page links of the landing page. onBack: what the way back does besides going there. */
+export function PubShell({ children, jump, minimal, back, backLabel, onBack, top, cta }: { children: ReactNode; jump?: boolean; minimal?: boolean; back?: string; backLabel?: string; onBack?: () => void; top?: ReactNode; cta?: ReactNode }) {
   const ex = exHref(), here = R.a === "s" && "#/s/" + encodeURIComponent(R.b) === ex;
-  const nav = minimal ? <><a href={back || "#/"}>{t(backLabel || "Back to the home page")}</a><LangBtn /></>
+  const nav = minimal ? <><a href={back || "#/"} onClick={onBack}>{t(backLabel || "Back to the home page")}</a><LangBtn /></>
     : <>{jump ? <><button className="jumpnav" type="button" onClick={() => jumpTo("class-inputs")}>{t("How it works")}</button><button className="jumpnav" type="button" onClick={() => jumpTo("faq-heading")}>{t("Questions")}</button></> : null}
       {ex ? <a className={LANG === "en" ? "hide-m" : ""} href={ex} {...(here ? { "aria-current": "page" as const } : {})}>{t("Example notes")}</a> : null}
       <a href="#/help" {...(R.a === "help" ? { "aria-current": "page" as const } : {})}>{t("Help")}</a><LangBtn />

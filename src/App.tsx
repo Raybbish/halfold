@@ -3,7 +3,7 @@ import { Fragment, useLayoutEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { CONFIG } from "./config";
 import { getGeneration } from "./lib/bus";
-import { R, S, course, cur, view } from "./state/app";
+import { R, S, course, lecture, view } from "./state/app";
 import { PUBLIC, route } from "./state/router";
 import { t } from "./i18n";
 import { useStore } from "./ui/useStore";
@@ -35,7 +35,8 @@ function page(a: string, b: string): ReactNode {
 const TITLES: Record<string, string> = { home: "My lectures", courses: "Courses", new: "New lecture", live: "Recording", review: "Today's review", settings: "Settings", help: "Help", privacy: "Privacy", signin: "Sign in to Halfold", welcome: "Where do you study?", pack: "Exam review pack" };
 export const HOME_TITLE = "Halfold · Catch what the slides miss.";
 function pageTitle() { const { a, b } = R;
-  const x = a === "" ? "" : (a === "lecture" || a === "s") && cur && view.loader === null && !S.error ? cur.l.title : a === "course" && course(b) ? course(b)!.code : t(TITLES[a] || "");
+  const l = view.loader === null && !S.error ? (a === "lecture" ? lecture(b) : a === "s" && S.shared[b] ? S.shared[b].lecture : undefined) : undefined;
+  const x = a === "" ? "" : l ? l.title : a === "course" && course(b) ? course(b)!.code : t(TITLES[a] || "");
   return x ? x + " · Halfold" : HOME_TITLE; }
 
 /* After each draw: the tab's title, and the chosen tab kept in view when the tab row scrolls sideways (afterRender()). */
