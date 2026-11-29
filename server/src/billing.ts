@@ -77,15 +77,20 @@ export class Billing implements Meter {
     return ended.length ? ended.reduce((x, y) => Date.parse(y) > Date.parse(x) ? y : x) : null;
   }
   /* Recordings of a course whose class reads the student's shared notes are free. The semester is the one the day of `at`
-     is in; readers count from the day after the previous semester ended, so each semester starts over. The course is
-     free from the day the classReaders-th reader arrived (an `at` earlier than that is not) to the semester's last day.
-     A day after the last semester of plans.json has no semester: no readers count. */
+     is in; readers are kept per semester (readerCame), so each semester starts over, returning classmates included. The
+     course is free from the day the classReaders-th reader arrived (an `at` earlier than that is not) to the semester's
+     last day. A day after the last semester of plans.json has no semester: no readers count. */
   classFree(courseId: string, at = new Date()): { readers: number; free: boolean; until: string | null } {
     const b = this.book, tz = this.tz, day = localDate(at, tz), sem = semesterOf(b, day);
     if (!sem) return { readers: 0, free: false, until: null };
-    const since = sem.start ? startOfDay(addDays(sem.start, 1), tz).toISOString() : null;
-    const readers = this.d.store.readers(courseId, since, startOfDay(addDays(day, 1), tz).toISOString()), free = readers >= b.classReaders;
+    const readers = this.d.store.readers(courseId, sem.end, startOfDay(addDays(day, 1), tz).toISOString()), free = readers >= b.classReaders;
     return { readers, free, until: free ? sem.end : null };
+  }
+  /* A signed-in account opened or saved the course's shared notes, now: counted once for this semester. Nothing is kept
+     on a day with no semester in plans.json. */
+  readerCame(courseId: string, readerId: string, at = new Date()) {
+    const sem = semesterOf(this.book, localDate(at, this.tz));
+    if (sem) this.d.store.addReader(courseId, readerId, sem.end, at.toISOString());
   }
   private freeCourse(courseId: string, at: Date) { return this.classFree(courseId, at).free; }
 

@@ -82,8 +82,8 @@ test("class-free: readers are counted again each semester", async t => {
   const [e1, e2] = s.config.plans.term.ends, rs = await classmates(s, 6);
   const last = (d: string) => new Date(Date.parse(d + "T12:00:00+08:00"));
   /* Five readers in the first semester, the sixth on the first day of the next. */
-  rs.slice(0, 5).forEach((x, i) => s.store.addReader(courseId, x.id, new Date(last(e1).getTime() - (5 - i) * DAY).toISOString()));
-  s.store.addReader(courseId, rs[5].id, new Date(last(e1).getTime() + DAY).toISOString());
+  rs.slice(0, 5).forEach((x, i) => s.billing.readerCame(courseId, x.id, new Date(last(e1).getTime() - (5 - i) * DAY)));
+  s.billing.readerCame(courseId, rs[5].id, new Date(last(e1).getTime() + DAY));
   assert.deepEqual(s.billing.classFree(courseId, last(e1)), { readers: 5, free: true, until: e1 });
   assert.deepEqual(s.billing.classFree(courseId, new Date(last(e1).getTime() + DAY)), { readers: 1, free: false, until: null });
   /* Free from the day the fifth arrived: not before. */
@@ -95,6 +95,24 @@ test("class-free: readers are counted again each semester", async t => {
   s.store.db.prepare("UPDATE lectures SET media_at = ? WHERE id = ?").run(last(e1).toISOString(), lec);
   s.billing.counted(lec); assert.equal(s.store.usage(lec)!.covered, "class");
   assert.ok(e2 > e1);
+});
+
+test("class-free: classmates who read in one semester and come back in the next count again", async t => {
+  const s = setup({ realPlans: true }); t.after(() => s.close());
+  const token = await s.signIn("CODE-A", "Ann Lee"), lec = await readyLecture(s, token), courseId = s.store.lecture(lec)!.course_id;
+  const [e1, e2] = s.config.plans.term.ends, rs = await classmates(s, 5);
+  const day = (d: string, plus = 0) => new Date(Date.parse(d + "T12:00:00+08:00") + plus * DAY);
+  for (const x of rs) s.billing.readerCame(courseId, x.id, day(e1, -3));
+  assert.equal(s.billing.classFree(courseId, day(e1)).free, true);
+  assert.equal(s.billing.classFree(courseId, day(e1, 1)).readers, 0);
+  /* The same five accounts open the notes again next semester: counted again, once each, free until that semester ends. */
+  for (const x of rs) { s.billing.readerCame(courseId, x.id, day(e1, 5)); s.billing.readerCame(courseId, x.id, day(e1, 6)); }
+  assert.deepEqual(s.billing.classFree(courseId, day(e1, 6)), { readers: 5, free: true, until: e2 });
+  assert.equal(s.billing.classFree(courseId, day(e1, 4)).free, false);
+  /* A visit on a day with no semester in plans.json records nothing. */
+  const late = day(s.config.plans.term.ends.at(-1)!, 3);
+  s.billing.readerCame(courseId, rs[0].id, late);
+  assert.equal(s.store.db.prepare("SELECT COUNT(*) AS n FROM class_readers WHERE at >= ?").get(late.toISOString().slice(0, 10))!.n, 0);
 });
 
 test("class-free: the shared reply is the same with and without a token, and names no readers", async t => {

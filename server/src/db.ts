@@ -200,7 +200,7 @@ CREATE TABLE IF NOT EXISTS billing_state (
 CREATE TABLE IF NOT EXISTS promo_codes (
   code TEXT PRIMARY KEY, seconds INTEGER NOT NULL, until TEXT, max_uses INTEGER, uses INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS class_readers (
-  course_id TEXT NOT NULL, reader_id TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (course_id, reader_id));
+  course_id TEXT NOT NULL, reader_id TEXT NOT NULL, semester TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (course_id, reader_id, semester));
 CREATE TABLE IF NOT EXISTS class_recordings (
   lecture_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, class_id TEXT NOT NULL, match_on TEXT, reused TEXT NOT NULL, created_at TEXT NOT NULL);
 `;
@@ -281,14 +281,15 @@ export class Store {
     });
   }
   /* ---- Classmates who read shared notes (billing classFree) ---- */
-  /* A reader counts once per course: the first time stays. */
-  addReader(courseId: string, readerId: string, at = now()) {
-    this.db.prepare("INSERT OR IGNORE INTO class_readers (course_id, reader_id, at) VALUES (?, ?, ?)").run(courseId, readerId, at);
+  /* A reader counts once per course and semester (semester: that semester's last day, plans.json term.ends): a classmate who
+     comes back next semester counts again then. The first visit of the semester stays. */
+  addReader(courseId: string, readerId: string, semester: string, at = now()) {
+    this.db.prepare("INSERT OR IGNORE INTO class_readers (course_id, reader_id, semester, at) VALUES (?, ?, ?, ?)").run(courseId, readerId, semester, at);
   }
-  /* How many readers of the course came at or after sinceIso (null: ever) and before untilIso (null: no limit). */
-  readers(courseId: string, sinceIso: string | null, untilIso: string | null = null) {
-    return (this.db.prepare("SELECT COUNT(*) AS n FROM class_readers WHERE course_id = ? AND at >= ? AND at < ?")
-      .get(courseId, sinceIso ?? "", untilIso ?? "\uffff") as { n: number }).n;
+  /* How many readers of the course came in that semester, before untilIso (null: no limit). */
+  readers(courseId: string, semester: string, untilIso: string | null = null) {
+    return (this.db.prepare("SELECT COUNT(*) AS n FROM class_readers WHERE course_id = ? AND semester = ? AND at < ?")
+      .get(courseId, semester, untilIso ?? "\uffff") as { n: number }).n;
   }
   /* The courses of the student that have a lecture shared now. */
   sharedCourses(userId: string) {
