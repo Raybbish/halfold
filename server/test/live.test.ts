@@ -282,7 +282,7 @@ test("Catch me up: nothing yet; the last five minutes; the model failing; not fo
   const s = live(setup()); t.after(() => s.close());
   const token = await s.signIn(), id = await liveLecture(s, token, { language: "en-yue" });
   const empty = await s.call("POST", `/lectures/${id}/catch-up`, { token });
-  assert.deepEqual(CatchUpReplySchema.parse(empty.body), { points: ["Nothing has been said yet that Hal can sum up. Try again in a minute."] });
+  assert.deepEqual(CatchUpReplySchema.parse(empty.body), { points: ["Nothing has been said yet that Halfold can sum up. Try again in a minute."] });
   assert.equal(s.catchUp.calls.length, 0);
 
   for (const seq of [0, 1, 2]) await send(s, token, id, seq);

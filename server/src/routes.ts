@@ -62,7 +62,7 @@ export function newCourse(store: Store, userId: string, code: string, name: stri
 const WARN_SECONDS = 5 * 60;
 const LIMIT_REACHED = "Today's recording minutes are used up, so Halfold has stopped saving this recording. End it to get notes for what was saved.";
 const limitSoon = (left: number) => `About ${Math.max(1, Math.round(left / 60))} recording minutes are left today. Halfold stops saving this recording when they run out; end it then to get notes for what was saved.`;
-const NOTHING_YET = "Nothing has been said yet that Hal can sum up. Try again in a minute.";
+const NOTHING_YET = "Nothing has been said yet that Halfold can sum up. Try again in a minute.";
 const CATCH_UP_SECONDS = 5 * 60;
 
 /* Waits for `p` at most `ms`, without keeping the process alive. */
