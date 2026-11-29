@@ -34,6 +34,10 @@ export function sharedRoutes(deps: Deps) {
     if ((!l || !detail) && id === EXAMPLE_ID) return c.json<SharedReply>(exampleNotes());
     if (!l || !detail) fail(404, NOT_SHARED);
     const course = store.courseById(l!.course_id), owner = store.user(l!.user_id);
+    /* A signed-in reader counts toward the course being free to record (billing classFree); a bad or expired token is
+       no token, never a 401 here, and the reply is the same for everyone. */
+    const m = /^Bearer\s+(\S+)$/i.exec(c.req.header("authorization") || ""), reader = m ? store.userByToken(m[1], config.login.sessionDays) : undefined;
+    if (reader && reader.id !== l!.user_id) store.addReader(l!.course_id, reader.id);
     /* No recording (INTEGRATION.md 4.3: the shared page plays none), nor the video link it came from, and not the owner's
        progress: detail is the notes as stored. The lecture goes by the share id, so readers never learn its own id. */
     const { link: _link, error: _error, source: _source, ...shown } = lectureView(l!, config.timezone);
@@ -145,6 +149,7 @@ export function libraryRoutes(deps: Deps) {
     if ((!src || !detail) && c.req.param("id") === EXAMPLE_ID) fail(409, EXAMPLE_NOT_SAVED);
     if (!src || !detail) fail(404, NOT_SHARED);
     if (src!.user_id === user.id) return c.json<Lecture>(view(src!));
+    store.addReader(src!.course_id, user.id);   // saving counts as reading (billing classFree)
     const have = store.copyOf(user.id, src!.id);
     if (have) return c.json<Lecture>(view(have));
     const from = store.courseById(src!.course_id)!, key = (code: string) => code.toLowerCase().replace(/\s+/g, "");

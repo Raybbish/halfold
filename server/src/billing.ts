@@ -26,7 +26,7 @@ import { fail } from "./http/errors";
 import { carryInto, split, type Allowance, type PlanId } from "./meter";
 import { isLive, type Meter } from "./pipeline";
 import { normPromo, referralCode, usePromo } from "./promo";
-import { minorUnits, money, symbol, termEndsOn } from "./plans";
+import { minorUnits, money, semesterOf, symbol, termEndsOn } from "./plans";
 import type { CheckoutInfo, PaymentEvent, Payments } from "./pay/stripe";
 import { readCharge, readCheckout, readDispute } from "./pay/stripe";
 import { addDays, localDate, monthKey, monthOf, shortDate, startOfDay, weekOf } from "./time";
@@ -76,8 +76,18 @@ export class Billing implements Meter {
     const ended = [s.term_until && Date.parse(s.term_until) <= at.getTime() ? s.term_until : null, s.payg_off_at].filter((x): x is string => !!x);
     return ended.length ? ended.reduce((x, y) => Date.parse(y) > Date.parse(x) ? y : x) : null;
   }
-  /* Recordings of a course whose class reads the student's shared notes are free (classFree). Not counted yet: never. */
-  private freeCourse(_courseId: string, _at: Date) { return false; }
+  /* Recordings of a course whose class reads the student's shared notes are free. The semester is the one the day of `at`
+     is in; readers count from the day after the previous semester ended, so each semester starts over. The course is
+     free from the day the classReaders-th reader arrived (an `at` earlier than that is not) to the semester's last day.
+     A day after the last semester of plans.json has no semester: no readers count. */
+  classFree(courseId: string, at = new Date()): { readers: number; free: boolean; until: string | null } {
+    const b = this.book, tz = this.tz, day = localDate(at, tz), sem = semesterOf(b, day);
+    if (!sem) return { readers: 0, free: false, until: null };
+    const since = sem.start ? startOfDay(addDays(sem.start, 1), tz).toISOString() : null;
+    const readers = this.d.store.readers(courseId, since, startOfDay(addDays(day, 1), tz).toISOString()), free = readers >= b.classReaders;
+    return { readers, free, until: free ? sem.end : null };
+  }
+  private freeCourse(courseId: string, at: Date) { return this.classFree(courseId, at).free; }
 
   /* ---------- the ledger ---------- */
   /* From what the student's lectures used, every one but `except` (the lecture being counted, so that counting it again
@@ -201,7 +211,8 @@ export class Billing implements Meter {
       payg: { ratePerHour: b.payg.ratePerHour, monthlyCap: b.payg.monthlyCap, monthSeconds: Math.round(total(month, "paid_seconds")), monthAmount: units(total(month, "amount_cents")),
         billOn: addDays(monthOf(at, tz).next, -1), method: state.payg_on ? "balance" : null, cardLast4: "", balance: units(store.balanceCents(userId)), topUpOptions: b.payg.topUpOptions },
       term: { price: b.term.price, endsOn: this.termEnd(userId, at) },
-      classReaders: b.classReaders, classFree: [],
+      classReaders: b.classReaders,
+      classFree: store.sharedCourses(userId).map(c => { const f = this.classFree(c.id, at); return { courseId: c.id, code: c.code, readers: f.readers, needed: b.classReaders, free: f.free }; }),
       promo: { applied: state.promo_used, bonusSeconds: Math.round(b.promo.bonusHours * HOUR) },
       referral: { code: referralCode(store, userId), signups: store.referredCount(userId), paid: store.referredPaid(userId), earned: 0, sharePct: 0,
         bonusSecondsPerSignup: Math.round(b.referral.bonusHours * HOUR) }

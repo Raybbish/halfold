@@ -280,6 +280,21 @@ export class Store {
       this.db.prepare("DELETE FROM money WHERE kind = 'lecture' AND ref = ?").run(lectureId);
     });
   }
+  /* ---- Classmates who read shared notes (billing classFree) ---- */
+  /* A reader counts once per course: the first time stays. */
+  addReader(courseId: string, readerId: string, at = now()) {
+    this.db.prepare("INSERT OR IGNORE INTO class_readers (course_id, reader_id, at) VALUES (?, ?, ?)").run(courseId, readerId, at);
+  }
+  /* How many readers of the course came at or after sinceIso (null: ever) and before untilIso (null: no limit). */
+  readers(courseId: string, sinceIso: string | null, untilIso: string | null = null) {
+    return (this.db.prepare("SELECT COUNT(*) AS n FROM class_readers WHERE course_id = ? AND at >= ? AND at < ?")
+      .get(courseId, sinceIso ?? "", untilIso ?? "\uffff") as { n: number }).n;
+  }
+  /* The courses of the student that have a lecture shared now. */
+  sharedCourses(userId: string) {
+    return this.db.prepare("SELECT * FROM courses WHERE user_id = ? AND id IN (SELECT course_id FROM lectures WHERE share_id IS NOT NULL) ORDER BY created_at")
+      .all(userId) as unknown as CourseRow[];
+  }
   usageInWeek(userId: string, week: string) { return this.db.prepare("SELECT * FROM usage WHERE user_id = ? AND week = ? ORDER BY media_at").all(userId, week) as unknown as UsageRow[]; }
   usageInMonth(userId: string, month: string) { return this.db.prepare("SELECT * FROM usage WHERE user_id = ? AND month = ? ORDER BY media_at").all(userId, month) as unknown as UsageRow[]; }
   debtsBefore(userId: string, week: string) {

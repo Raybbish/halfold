@@ -589,7 +589,7 @@
 - `paid`：付费每周上限（54000）和本周所有要算时长的课的秒数。
 - `payg`：`ratePerHour` 4、`monthlyCap` 118、`monthSeconds` 本月从余额付的秒数、`monthAmount` 本月扣的钱（港币，一位小数）、`billOn` 这个月最后一天、`method` 打开时 `"balance"` 否则 `null`、`cardLast4` 永远 `""`（不存卡）、`balance` 余额、`topUpOptions` `[50, 118, 236]`。
 - `term`：`price` 398、`endsOn` 现在买的学期通到哪天（学期通有效时是学生自己那张的最后一天；没有可卖的日期时 `null`）。
-- `classReaders` 5；`classFree` 暂时 `[]`；`promo` `{ applied: 用过的码或 null, bonusSeconds: 10800 }`；`referral` `{ code, signups, paid, earned: 0, sharePct: 0, bonusSecondsPerSignup: 3600 }`（`code` 是学生自己的推广码，6 位大写字母和数字，第一次读到时生成；`signups` 用过他码的人数，`paid` 其中充值或买过学期通的人数）。
+- `classReaders` 5；`classFree` 是学生分享过的课程（课下有 `share_id` 不为空的课），每门 `{ courseId, code, readers, needed, free }`：`readers` 是这个学期里的读者数，`needed` 是 `classReaders`，`free` 是够了；`promo` `{ applied: 用过的码或 null, bonusSeconds: 10800 }`；`referral` `{ code, signups, paid, earned: 0, sharePct: 0, bonusSecondsPerSignup: 3600 }`（`code` 是学生自己的推广码，6 位大写字母和数字，第一次读到时生成；`signups` 用过他码的人数，`paid` 其中充值或买过学期通的人数）。
 
 ### `POST /billing/promo`
 
@@ -628,3 +628,5 @@ body `{ code }`（不分大小写，空格去掉），成功回 `{ billing }`（
 - 扣钱：免费时长和推广时长先用，超出的每小时 HK$4，按分四舍五入；一个自然月（香港时间）扣到 HK$118 为止，之后那个月的录音不要钱。余额不够时扣到 0，剩下的秒数和免费方案一样从下周的免费时长扣。写笔记失败的课把钱退回余额，重试成功后只扣一次。
 - 退款：在 Stripe 后台对一笔充值退款（全额或部分，几次都行），余额减去这次新退的部分；同一个通知来两次、先到的是后一次退款都只算一次。争议输了算退回剩下的全部。退的钱已经花掉时余额会变成负数（只有退款会这样，服务器记一行警告），之后免费时长用完就不能开始新课，直到再充值。
 - `GET /home` 的 `billing.payg`：`method` 开着时 `"balance"`，`balance` 余额（可能为负），`monthSeconds` 本月按小时付的秒数，`monthAmount` 本月扣的钱，`billOn` 本月最后一天。
+
+- `GET /shared/:id` 带了有效的 `Authorization: Bearer` token、而且不是这堂课的主人时，把这个账号记为这门课的读者（每个账号一次）；`POST /shared/:id/save` 也记。token 无效或过期当作没带，不回 401；回复内容不变。读者够 `classReaders` 个，这门课的录音到学期结束不占免费时长、不扣钱，仍算每周 15 小时。
