@@ -5,8 +5,9 @@ import type { AskReply, Line, MarkKind, ReviewReply } from "../../src/types";
 import { fail, jsonBody } from "./http/errors";
 import { str, type AppEnv, type Deps } from "./routes";
 import { MAX_QUESTION, type AskCall } from "./notes/ask";
+import { MAX_NOTE } from "./editing";
 
-const KINDS: MarkKind[] = ["important", "lost"];
+const KINDS: MarkKind[] = ["important", "lost", "note"];
 const MAX_MARKS = 500, MAX_MARK_SECONDS = 12 * 3600, MAX_REVIEW = 1000;
 const NO_CARD = "This flashcard is no longer there. Open the lecture again to see its cards.";
 
@@ -15,15 +16,22 @@ export function studyRoutes(deps: Deps) {
   const r = new Hono<AppEnv>();
   const mine = (c: Context<AppEnv>) => store.userLecture(c.get("user").id, c.req.param("id")!) ?? fail(404, "This lecture does not exist.");
 
-  /* ---------- marks: {t, kind} ----------
-     Sent while recording ("Important", "Lost me"); they come back in detail.marks with the notes. Any lecture of the
-     student's takes them. A mark sent twice is kept once. */
+  /* ---------- marks: {t, kind}, or {t, kind: "note", text} ----------
+     Sent while recording ("Important", "Lost me", and words typed in class, API-CHANGES.md 17); they come back in
+     detail.marks with the notes, never on the shared page. Any lecture of the student's takes them. A mark sent twice is
+     kept once; so are the same words at the same moment. A note typed in class is at most as long as a note, so "Put it
+     in my notes" (POST /lectures/:id/points) always takes it. It is not put in the notes by itself: the notes are shared
+     with a link, and the student chooses which of these words go there. */
   r.post("/lectures/:id/marks", async c => {
     const l = mine(c), b = await jsonBody(c), kind = str(b.kind) as MarkKind, t = b.t;
-    if (!KINDS.includes(kind)) fail(400, "A mark is either important or lost.");
+    if (!KINDS.includes(kind)) fail(400, "A mark is important, lost or a note.");
     if (typeof t !== "number" || !Number.isFinite(t) || t < 0 || t > MAX_MARK_SECONDS) fail(400, "The time of the mark could not be read.");
+    const text = kind === "note" ? str(b.text) : "";
+    if (kind === "note" && !text) fail(400, "Write the note first.");
+    if (text.length > MAX_NOTE) fail(400, `A note can be at most ${MAX_NOTE} characters.`);
     if (store.markCount(l.id) >= MAX_MARKS) fail(409, `A lecture can keep at most ${MAX_MARKS} marks.`);
-    store.addMark(l.id, Math.round((t as number) * 10) / 10, kind);
+    const at = Math.round((t as number) * 10) / 10;
+    if (kind === "note") store.addClassNote(l.id, at, text); else store.addMark(l.id, at, kind);
     return c.body(null, 204);
   });
 
@@ -35,8 +43,8 @@ export function studyRoutes(deps: Deps) {
     if (!question) fail(400, "Write a question first.");
     if (question.length > MAX_QUESTION) fail(400, `A question can be at most ${MAX_QUESTION} characters.`);
     const d = store.detail(l.id) ?? fail(409, "Ask about this lecture once its notes are ready.");
-    /* The transcript; a lecture without one (none so far) is asked about from its timed notes. */
-    const lines: Line[] = d.transcript.length ? d.transcript : d.sections.flatMap(s => s.points).filter(p => p.t != null).map(p => ({ t: p.t as number, text: p.text }));
+    /* The transcript; a lecture without one (none so far) is asked about from its timed notes, not the student's own. */
+    const lines: Line[] = d.transcript.length ? d.transcript : d.sections.flatMap(s => s.points).filter(p => p.t != null && !p.mine).map(p => ({ t: p.t as number, text: p.text }));
     if (!lines.length) fail(409, "This lecture has nothing to ask about yet.");
     const course = store.course(user.id, l.course_id);
     const log = (u: AskCall["usage"], at: Date, ok: boolean, refs: number | null) => {
@@ -53,7 +61,7 @@ export function studyRoutes(deps: Deps) {
       const u = (e as { usage?: AskCall["usage"] }).usage;
       if (u) log(u, (e as { startedAt?: Date }).startedAt || new Date(), false, null);
       console.warn(`[ask] ${l.id}: ${(e as Error).message}`);
-      fail(502, "Hal could not answer that just now. Try again in a moment.");
+      fail(502, "Halfold could not answer that just now. Try again in a moment.");
     }
   });
 

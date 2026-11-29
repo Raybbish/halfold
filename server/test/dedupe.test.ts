@@ -33,7 +33,7 @@ test("the same file uploaded by another student: the transcript and the notes as
   s.notes.replies = [JSON.stringify({ ...goodNotes(), title: "Opportunity cost" })];
   const a = await ready(s, ann, { bytes: SAME, title: "Lecture, Mon 23 Nov, 10:00", autoTitle: true });
   /* Ann makes her notes her own: a point changed, a point of her own, a name, her progress. */
-  assert.equal((await s.call("PATCH", `/lectures/${a}/points`, { token: ann, json: { section: 1, index: 0, text: "Ann's own words." } })).status, 204);
+  assert.equal((await s.call("PATCH", `/lectures/${a}/points`, { token: ann, json: { section: 1, index: 0, text: "Ann's own words." } })).status, 200);
   assert.equal((await s.call("POST", `/lectures/${a}/points`, { token: ann, json: { section: 0, text: "Ann's phone number." } })).status, 200);
   assert.equal((await s.call("PATCH", `/lectures/${a}`, { token: ann, json: { title: "Ann's econ class" } })).status, 204);
   assert.equal((await s.call("PUT", `/lectures/${a}/progress`, { token: ann, json: { known: [0], quizScore: 1 } })).status, 204);
@@ -62,7 +62,7 @@ test("the same file uploaded by another student: the transcript and the notes as
   assert.deepEqual(home.upcoming.map((u: { lecture: string; text: string }) => [u.lecture, u.text]), [[b, "Midterm on 26 November, chapters 1 to 5."]]);
 
   /* Each edits their own copy. */
-  assert.equal((await s.call("PATCH", `/lectures/${b}/points`, { token: ben, json: { section: 0, index: 0, text: "Ben's words." } })).status, 204);
+  assert.equal((await s.call("PATCH", `/lectures/${b}/points`, { token: ben, json: { section: 0, index: 0, text: "Ben's words." } })).status, 200);
   assert.deepEqual(points(s.store.detail(a)!), ["The midterm is on 26 November.", "Ann's phone number.", "Ann's own words."]);
   assert.deepEqual(points(s.store.detail(b)!), ["Ben's words.", MODEL_POINTS[1]]);
   assert.equal((await s.call("GET", `/lectures/${a}`, { token: ben })).status, 404, "Ben still cannot open Ann's lecture");
@@ -211,7 +211,7 @@ test("deleting the first student's lecture leaves the copies as they are; the ne
   assert.equal(B.detail.transcript.length, 3);
   assert.equal((await s.app.request(B.detail.audio.url)).status, 200, "Ben's recording still plays");
   assert.equal((await s.call("GET", "/home", { token: ben })).body.upcoming.length, 1);
-  assert.equal((await s.call("PATCH", `/lectures/${b}/points`, { token: ben, json: { section: 0, index: 0, text: "Still mine." } })).status, 204);
+  assert.equal((await s.call("PATCH", `/lectures/${b}/points`, { token: ben, json: { section: 0, index: 0, text: "Still mine." } })).status, 200);
 
   /* Ann uploads the same file again: copied from Ben's lecture, the model's notes and not Ben's edit. */
   const c = await ready(s, ann, { bytes: SAME });

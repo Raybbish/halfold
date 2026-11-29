@@ -1,9 +1,10 @@
 /* Phase 3: what a student does with lectures that already exist (reference/INTEGRATION.md section 2, API-CHANGES.md
-   sections 1 and 4). Rename and move a lecture; edit the notes; study progress; feedback on the notes; share a lecture
-   and save a copy of someone's shared notes; edit and delete a course; review packs; search the notes. Slides sent after
-   the notes are in routes.ts (POST /lectures/:id/slides) and pipeline.ts. Paths are under /api. */
+   sections 1 and 4). Rename and move a lecture, and change its summary; study progress; feedback on the notes; share a
+   lecture and save a copy of someone's shared notes; edit and delete a course; review packs; search the notes. Editing
+   the notes and flashcards is in editing.ts; slides sent after the notes are in routes.ts (POST /lectures/:id/slides)
+   and pipeline.ts. Paths are under /api. */
 import { Hono, type Context } from "hono";
-import type { Lecture, Point, SearchReply, SharedReply, Upcoming, UrlReply } from "../../src/types";
+import type { Lecture, SearchReply, SharedReply, Upcoming, UrlReply } from "../../src/types";
 import { randomId, type LectureRow } from "./db";
 import { fail, jsonBody } from "./http/errors";
 import { courseFields, newCourse, str, type AppEnv, type Deps } from "./routes";
@@ -14,10 +15,12 @@ import type { StoredPack } from "./notes/pack";
 import { mixQuiz } from "./notes/mix";
 import { webBase } from "./account";
 import { EXAMPLE_ID, EXAMPLE_NOT_SAVED, exampleNotes } from "./example";
+import { editable } from "./editing";
+import { publicSections } from "./notes/edits";
+import { findInNotes } from "./find";
 
 const NOT_SHARED = "This link is no longer shared.";
-const NO_NOTE = "This note is no longer there. Open the lecture again to see the latest notes.";
-const MAX_NOTE = 2000, MAX_FEEDBACK = 4000, MAX_RESULTS = 20, MAX_RADAR_TEXT = 200;
+const MAX_FEEDBACK = 4000, MAX_RESULTS = 20, MAX_RADAR_TEXT = 200, MAX_SUMMARY_LINES = 10, MAX_SUMMARY_LINE = 600;
 /* What a date added by hand is for: the kinds of the lecturer's dates (notes/normalize.ts KINDS). */
 const RADAR_KINDS = ["Midterm", "Final", "Quiz", "Deadline", "Exam hint"];
 const realDate = (s: string) => { const d = new Date(s + "T00:00:00Z"); return /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s; };
@@ -39,11 +42,14 @@ export function sharedRoutes(deps: Deps) {
     const m = /^Bearer\s+(\S+)$/i.exec(c.req.header("authorization") || ""), reader = m ? store.userByToken(m[1], config.login.sessionDays) : undefined;
     if (reader && reader.id !== l!.user_id) deps.billing.readerCame(l!.course_id, reader.id);
     /* No recording (INTEGRATION.md 4.3: the shared page plays none), nor the video link it came from, and not the owner's
-       progress: detail is the notes as stored. The lecture goes by the share id, so readers never learn its own id. */
+       progress or marks from class (notes typed in class among them): detail is the notes as stored, without the owner's
+       stars and what Halfold wrote before the owner's edits (notes/edits.ts publicPoint). The lecture goes by the share
+       id, so readers never learn its own id. */
     const { link: _link, error: _error, source: _source, ...shown } = lectureView(l!, config.timezone);
+    const { marks: _marks, progress: _progress, audio: _audio, ...notes } = detail!;
     return c.json<SharedReply>({
       lecture: { ...shown, id, status: "ready", shareUrl: null },
-      ...(course ? { course: courseView(course) } : {}), detail: detail!, sharedBy: owner?.name.trim() || "A classmate"
+      ...(course ? { course: courseView(course) } : {}), detail: { ...notes, sections: publicSections(detail!) }, sharedBy: owner?.name.trim() || "A classmate"
     });
   });
   return r;
@@ -56,58 +62,32 @@ export function libraryRoutes(deps: Deps) {
   const myCourse = (c: Context<AppEnv>) => store.course(c.get("user").id, c.req.param("id")!) ?? fail(404, "This course does not exist.");
   const view = (l: LectureRow) => lectureView(l, config.timezone);
 
-  /* ---------- a lecture: title and course ---------- */
+  /* ---------- a lecture: title, course and summary ---------- */
   /* Renaming sends {title}; moving to another of the student's courses sends {course} (API-CHANGES.md section 1). The
      upcoming dates follow the lecture (GET /home reads the course code through it); both courses' review packs no
-     longer match their lectures and report "none" (packs.ts). */
+     longer match their lectures and report "none" (packs.ts). With notes2 the summary above the notes ("In short") is
+     {summary: [line]} (API-CHANGES.md 17): blank lines are left out, and none at all removes it. */
   r.patch("/lectures/:id", async c => {
     const l = mine(c), b = await jsonBody(c);
-    if (!("title" in b) && !("course" in b)) fail(400, "Nothing to change.");
+    if (!("title" in b) && !("course" in b) && !("summary" in b)) fail(400, "Nothing to change.");
     const title = "title" in b ? str(b.title) : null;
     if (title !== null && !title) fail(400, "Enter a title.");
     if (title && title.length > 200) fail(400, "The title can be at most 200 characters.");
+    const summary = "summary" in b ? summaryLines(b.summary) : null;
     const to = "course" in b ? store.course(c.get("user").id, str(b.course)) ?? fail(404, "That course does not exist.") : null;
+    if (summary) editable(store, l);
     if (title !== null) store.renameLecture(l.id, title);
     if (to) store.moveLecture(l.id, to.id);
+    if (summary) store.editDetail(l.id, d => { if (summary.length) d.summary = summary; else delete d.summary; });
     return c.body(null, 204);
   });
-
-  /* ---------- editing the notes ----------
-     A point is found by its section and its place in that section (INTEGRATION.md section 2), so the order is kept:
-     an added point goes last in its section, and a section whose points were all deleted stays (empty). */
-  const editable = (l: LectureRow) => {
-    if (l.status === "processing" && l.refile) fail(409, "Hal is putting the notes under the slides. Try again in a minute.");
-    if (l.status !== "ready" || !store.detail(l.id)) fail(409, "This lecture has no notes yet.");
+  const summaryLines = (v: unknown) => {
+    if (!Array.isArray(v) || v.length > 100 || !v.every(x => typeof x === "string")) fail(400, "The summary could not be read.");
+    const lines = (v as string[]).map(x => x.replace(/\s+/g, " ").trim()).filter(Boolean);
+    if (lines.length > MAX_SUMMARY_LINES) fail(400, `The summary can have at most ${MAX_SUMMARY_LINES} lines.`);
+    if (lines.some(x => x.length > MAX_SUMMARY_LINE)) fail(400, `A line of the summary can be at most ${MAX_SUMMARY_LINE} characters.`);
+    return lines;
   };
-  const place = (v: unknown) => typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : fail(400, "The note to change was not given.");
-  const noteText = (v: unknown) => {
-    const text = str(v);
-    if (!text) fail(400, "Write the note first.");
-    if (text.length > MAX_NOTE) fail(400, `A note can be at most ${MAX_NOTE} characters.`);
-    return text;
-  };
-
-  /* {section, index, text}: the text changes; the time, slide, "off" and Chinese explanation stay. */
-  r.patch("/lectures/:id/points", async c => {
-    const l = mine(c), b = await jsonBody(c), si = place(b.section), pi = place(b.index), text = noteText(b.text);
-    editable(l);
-    store.editDetail(l.id, d => { (d.sections[si]?.points[pi] ?? fail(404, NO_NOTE)).text = text; });
-    return c.body(null, 204);
-  });
-  /* {section, text} -> the new point, the student's own: no time, no slide (INTEGRATION.md section 2). */
-  r.post("/lectures/:id/points", async c => {
-    const l = mine(c), b = await jsonBody(c), si = place(b.section), text = noteText(b.text);
-    editable(l);
-    const point: Point = { t: null, text, mine: true, off: false, slide: null };
-    store.editDetail(l.id, d => { (d.sections[si] ?? fail(404, NO_NOTE)).points.push(point); });
-    return c.json<Point>(point);
-  });
-  r.delete("/lectures/:id/points", async c => {
-    const l = mine(c), b = await jsonBody(c), si = place(b.section), pi = place(b.index);
-    editable(l);
-    store.editDetail(l.id, d => { const s = d.sections[si]; if (!s?.points[pi]) fail(404, NO_NOTE); s.points.splice(pi, 1); });
-    return c.body(null, 204);
-  });
 
   /* ---------- progress and feedback ---------- */
   /* {known: [flashcard index], quizScore}: detail.progress.known when the lecture is opened again. quizScore is null
@@ -206,7 +186,7 @@ export function libraryRoutes(deps: Deps) {
     const course = myCourse(c), p = store.pack(course.id);
     if (!p) return c.json({ status: "none" });
     if (p.status === "processing") return c.json({ status: "processing" });
-    if (p.status === "failed") { store.dropPack(course.id); fail(502, "Hal could not make the review pack just now. Try again in a moment."); }
+    if (p.status === "failed") { store.dropPack(course.id); fail(502, "Halfold could not make the review pack just now. Try again in a moment."); }
     const lectures = notedLectures(store, course.id);
     if (lectureKey(lectures.map(l => l.id)) !== lectureKey(p.lecture_ids.split(" ").filter(Boolean))) return c.json({ status: "none" });
     /* Lecture titles as they are now. */
@@ -226,13 +206,18 @@ export function libraryRoutes(deps: Deps) {
     return c.json({ status: store.pack(course.id)?.status === "ready" ? "ready" : "processing" });
   });
 
-  /* ---------- search (API-CHANGES.md section 4) ----------
+  /* ---------- search (API-CHANGES.md sections 4 and 18) ----------
      Every point in the notes of the student's lectures, as edited, the student's own included: case does not matter,
-     every word of the query has to be in the point, in any order. At most 20, newest lecture first. */
+     every word of the query has to be in the point, in any order. At most 20, newest lecture first. course: in that
+     course only. find=1: the find page's search (find.ts), which also looks in the Chinese explanations, topic titles and
+     the transcript, and treats Simplified and Traditional as the same. */
   r.get("/search", c => {
-    const words = (c.req.query("q") || "").slice(0, 200).toLowerCase().split(/\s+/).filter(Boolean);
+    const user = c.get("user"), q = c.req.query("q") || "", courseId = c.req.query("course");
+    if (courseId !== undefined && !store.course(user.id, courseId)) fail(404, "This course does not exist.");
+    if (c.req.query("find") === "1") return c.json<SearchReply>(findInNotes(store.findable(user.id, courseId ?? null), q));
+    const words = q.slice(0, 200).toLowerCase().split(/\s+/).filter(Boolean);
     const results: SearchReply["results"] = [];
-    if (words.length) for (const p of store.notePoints(c.get("user").id)) {
+    if (words.length) for (const p of store.notePoints(user.id, courseId ?? null)) {
       if (!p.text || !words.every(w => p.text!.toLowerCase().includes(w))) continue;
       results.push({ lecture: p.lecture, text: p.text, t: typeof p.t === "number" ? p.t : null });
       if (results.length === MAX_RESULTS) break;

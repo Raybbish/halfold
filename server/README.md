@@ -209,7 +209,7 @@ R2 和每天的备份（`deploy/server/backup.sh`）可以用同一个 bucket：
 - 按小时付：先付后用，不存卡，月底不扣钱。学生在 `POST /billing/payg` 打开，`POST /billing/topup` 充 HK$20 到 HK$2000（Stripe Checkout，付完加到余额）。Stripe 后台退款会从余额减掉退的部分；退的钱已经花掉时余额可以是负数，之后免费时长用完不能开始新课，直到再充值。
 - 推广码：学生自己的码（第一次打开主页时生成）和活动码（`npm run promo`）都能在注册时填在邀请码一栏，或新账号在设置里填，送 `promo.bonusHours` 小时；学生的码让他在新用户第一堂课写好后多得 `referral.bonusHours` 小时。
 - 替全班录音：一门课的分享链接被 `classReaders`（5）个登录的同学打开或存了副本，这门课的录音到学期结束不占免费时长、不扣钱，仍算每周 15 小时。
-- 接口的实际行为见 [`API-CHANGES.md`](../API-CHANGES.md) 第 17 节。
+- 接口的实际行为见 [`API-CHANGES.md`](../API-CHANGES.md) 第 19 节。
 
 ```
 npm run plan -- list                                   每个学生：方案、学期通到哪天、余额
@@ -285,7 +285,9 @@ src/
   index.ts         启动
   app.ts           /api 和前端网页
   routes.ts        第一、二阶段的接口，和课后补传课件
-  library.ts       第三阶段的接口：改标题和课程、编辑笔记、进度、反馈、分享、改删课程、复习包、搜索
+  library.ts       第三阶段的接口：改标题、课程和摘要、进度、反馈、分享、改删课程、复习包、搜索
+  editing.ts       编辑笔记和闪卡：要点（改、加、删、移动、星标、解释）、主题标题、闪卡（API-CHANGES 第 17 节）
+  study.ts         课上标记和课上打的字、向课堂提问、跨课复习
   login.ts         登录：邮箱验证码，或只用邀请码（SIGN_IN）
   account.ts       第四阶段的接口：设置、方案、付款；Stripe 的 webhook
   billing.ts       学生现在是哪个方案、额度、方案卡片、一次付清的 Checkout、Stripe 告诉我们的事（付款、退款、争议）
@@ -304,7 +306,8 @@ src/
   audio.ts         回放：签名链接、Range（录音在 R2 时跳过去）、保留期限；没搬成的录音再搬一次
   stt/             转写服务：elevenlabs.ts、deepgram.ts、切句 lines.ts、对比打分 compare.ts
   notes/           DeepSeek：提示词 prompt.ts、调用 deepseek.ts、整理和校验 normalize.ts、繁简 zh.ts、Catch me up catchup.ts、
-                   补传课件 slides.ts、复习包 pack.ts
+                   补传课件 slides.ts、复习包 pack.ts、提问 ask.ts、改了要点后重写解释 explain.ts；
+                   编辑时按 expect 和 id 找要点、要点的 id、分享时去掉的字段 edits.ts
   slides.ts        PDF 每页的文字
   links/           视频链接：yt-dlp 下载和失败原因 ytdlp.ts、只连公网地址的代理 guard.ts
 scripts/           invite、plan、costs、compare-stt、feedback、move-to-r2

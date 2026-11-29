@@ -12,6 +12,7 @@ import { createNotesWriter, createTranscriber, missingKeys } from "./providers";
 import { LiveTranscriber } from "./live/transcriber";
 import { DeepSeekCatchUp } from "./notes/catchup";
 import { DeepSeekAsk } from "./notes/ask";
+import { DeepSeekExplain } from "./notes/explain";
 import { sweepAudio, sweepKept, sweepOriginals } from "./audio";
 import { termEndsOn } from "./plans";
 import { localDate } from "./time";
@@ -43,7 +44,7 @@ const pipeline = new Pipeline({ config, store, files, media, stt, notes, links, 
 const live = new LiveTranscriber({ config, store, files, media, stt });
 const packs = new ReviewPacks({ config, store, notes });
 store.plansSince();   // the first start with plans: older recordings are kept as if made today
-const app = createApp({ config, store, files, media, jobs: pipeline, live, catchUp: new DeepSeekCatchUp(config.catchUp), ask: new DeepSeekAsk(config.ask), packs, billing, mailer, links });
+const app = createApp({ config, store, files, media, jobs: pipeline, live, catchUp: new DeepSeekCatchUp(config.catchUp), ask: new DeepSeekAsk(config.ask), explain: new DeepSeekExplain(config.ask), packs, billing, mailer, links });
 
 /* Recordings past their keep date (plans.json free.audioDays) are deleted at start and every six hours. */
 const sweep = () => sweepAudio({ config, store, files, billing }).then(n => { if (n) console.log(`[halfold] deleted ${n} recording(s) past their keep date`); }, e => console.error("[halfold] sweep:", e));

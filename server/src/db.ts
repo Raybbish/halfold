@@ -7,6 +7,8 @@ import type { ClassLanguage } from "./config";
 import type { Covered } from "./meter";
 import { mixQuiz } from "./notes/mix";
 import { slideLabels } from "./notes/normalize";
+import { giveIds, publicPoint } from "./notes/edits";
+import type { FindLecture } from "./find";
 
 /* email: the address the student signs in with (phase 4), bound the first time with the invite code; null for an
    invite code nobody has used with an email yet. stripe_customer: the student in Stripe while plans were monthly
@@ -95,9 +97,10 @@ export interface PackRow { course_id: string; status: "processing" | "ready" | "
 export interface FeedbackRow { id: number; lecture_id: string; user_id: string; text: string; created_at: string; title: string; course_code: string; user_name: string }
 /* stage "slides": matching slides sent later to the notes; "pack": a review pack, logged with the course id in lecture_id;
    "slides-pack": a study pack written from the slide deck alone (notes/slidesPack.ts).
-   "ask": a question about one lecture (POST /lectures/:id/ask). */
+   "ask": a question about one lecture (POST /lectures/:id/ask); "explain": a point's Chinese explanation written again
+   after the student changed its text (editing.ts). */
 export interface CostEntry {
-  lectureId: string; userId: string | null; stage: "stt" | "notes" | "live" | "catchup" | "slides" | "pack" | "slides-pack" | "ask"; provider: string; model: string;
+  lectureId: string; userId: string | null; stage: "stt" | "notes" | "live" | "catchup" | "slides" | "pack" | "slides-pack" | "ask" | "explain"; provider: string; model: string;
   audioSeconds?: number | null; inputTokens?: number | null; cachedInputTokens?: number | null; outputTokens?: number | null;
   reasoningTokens?: number | null; usd: number | null; meta?: Record<string, unknown>;
 }
@@ -163,6 +166,10 @@ CREATE INDEX IF NOT EXISTS quota_user ON quota(user_id, kind, created_at);
 CREATE TABLE IF NOT EXISTS marks (
   lecture_id TEXT NOT NULL REFERENCES lectures(id) ON DELETE CASCADE, t REAL NOT NULL, kind TEXT NOT NULL, created_at TEXT NOT NULL,
   PRIMARY KEY (lecture_id, t, kind));
+/* Words the student typed while recording (marks of kind "note", API-CHANGES.md 17). The same words at the same moment are kept once. */
+CREATE TABLE IF NOT EXISTS class_notes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, lecture_id TEXT NOT NULL REFERENCES lectures(id) ON DELETE CASCADE, t REAL NOT NULL, text TEXT NOT NULL,
+  created_at TEXT NOT NULL, UNIQUE (lecture_id, t, text));
 CREATE TABLE IF NOT EXISTS remote_files (
   lecture_id TEXT NOT NULL REFERENCES lectures(id) ON DELETE CASCADE, name TEXT NOT NULL, bytes INTEGER NOT NULL, created_at TEXT NOT NULL,
   PRIMARY KEY (lecture_id, name));
@@ -584,14 +591,15 @@ export class Store {
   /* The copy this student already saved of a shared lecture. */
   copyOf(userId: string, sourceId: string) { return this.db.prepare("SELECT * FROM lectures WHERE user_id = ? AND copied_from = ? ORDER BY rowid LIMIT 1").get(userId, sourceId) as LectureRow | undefined; }
   /* A copy of a lecture's notes in another student's course: the notes (without the recording or the owner's progress)
-     and the dated alerts. Points the owner added are no longer "mine": they are not the reader's. It keeps the class
-     date, and counts as an upload; it uses no recording time (copied_from, billing.ts counted). */
+     and the dated alerts. Points the owner added are no longer "mine": they are not the reader's. Nor are the owner's
+     stars and what Halfold wrote before the owner's edits (notes/edits.ts publicPoint); the points keep their ids. It
+     keeps the class date, and counts as an upload; it uses no recording time (copied_from, billing.ts counted). */
   copyLecture(src: LectureRow, detail: Detail, to: { id: string; userId: string; courseId: string }) {
     return this.tx(() => {
       this.db.prepare(`INSERT INTO lectures (id, user_id, course_id, title, language, source, status, duration, client_duration, created_at, finished_at, copied_from)
         VALUES (?, ?, ?, ?, ?, 'upload', 'ready', ?, ?, ?, ?, ?)`).run(to.id, to.userId, to.courseId, src.title, src.language, src.duration, src.client_duration, src.created_at, src.finished_at, src.id);
       const { audio: _a, progress: _p, ...notes } = detail;
-      notes.sections = notes.sections.map(sec => ({ ...sec, points: sec.points.map(({ mine: _m, ...pt }) => pt) }));
+      notes.sections = notes.sections.map(sec => ({ ...sec, points: sec.points.map(pt => { const { mine: _m, ...rest } = publicPoint(pt); return rest; }) }));
       this.db.prepare("INSERT INTO details (lecture_id, detail_json, created_at) VALUES (?, ?, ?)").run(to.id, JSON.stringify(notes), now());
       this.db.prepare("INSERT INTO upcoming (lecture_id, date, kind, text, t) SELECT ?, date, kind, text, t FROM upcoming WHERE lecture_id = ?").run(to.id, src.id);
       return this.lecture(to.id)!;
@@ -607,7 +615,7 @@ export class Store {
   saveRefiled(id: string, detail: Detail) {
     return this.tx(() => {
       if (!this.lecture(id)) return false;
-      this.db.prepare("UPDATE details SET detail_json = ? WHERE lecture_id = ?").run(JSON.stringify(detail), id);
+      this.db.prepare("UPDATE details SET detail_json = ? WHERE lecture_id = ?").run(JSON.stringify(giveIds(detail)), id);
       this.db.prepare("UPDATE lectures SET status = 'ready', refile = 0, error = NULL WHERE id = ?").run(id);
       return true;
     });
@@ -731,8 +739,10 @@ export class Store {
     try {
       const l = this.lecture(lectureId);
       if (!l) { this.db.exec("ROLLBACK"); return false; }
+      /* Every point gets its id here (notes/edits.ts giveIds); the original kept for reuse has none, so a lecture that
+         reuses it gets ids of its own. */
       this.db.prepare("INSERT OR REPLACE INTO details (lecture_id, detail_json, original_json, created_at) VALUES (?, ?, ?, ?)")
-        .run(lectureId, JSON.stringify(detail), o.original ? JSON.stringify(o.original) : null, now());
+        .run(lectureId, JSON.stringify(giveIds(structuredClone(detail))), o.original ? JSON.stringify(o.original) : null, now());
       this.db.prepare("DELETE FROM upcoming WHERE lecture_id = ?").run(lectureId);
       const ins = this.db.prepare("INSERT INTO upcoming (lecture_id, date, kind, text, t) VALUES (?, ?, ?, ?, ?)");
       for (const u of dated) ins.run(lectureId, u.date, u.kind, u.text, u.t);
@@ -760,21 +770,41 @@ export class Store {
     return d;
   }
   /* Changes the notes in one transaction: `change` gets the stored notes and edits them in place. An error thrown by
-     `change` (a point that is not there) leaves them as they were. */
+     `change` (a point that is not there) leaves them as they were. Notes saved before points had ids get them here, and
+     so does a point `change` adds without one. */
   editDetail<T>(lectureId: string, change: (d: Detail) => T): T {
     return this.tx(() => {
       const d = this.detail(lectureId);
       if (!d) throw new Error("no notes");
+      giveIds(d);
       const out = change(d);
+      giveIds(d);
       this.db.prepare("UPDATE details SET detail_json = ? WHERE lecture_id = ?").run(JSON.stringify(d), lectureId);
       return out;
     });
   }
-  /* Every point in the notes of a student's lectures, newest lecture first, in the order of the notes (GET /search). */
-  notePoints(userId: string) {
+  /* Every point in the notes of a student's lectures (of one course when courseId is given), newest lecture first, in the
+     order of the notes (GET /search). */
+  notePoints(userId: string, courseId: string | null = null) {
     return this.db.prepare(`SELECT lectures.id AS lecture, json_extract(p.value, '$.text') AS text, json_extract(p.value, '$.t') AS t
       FROM lectures JOIN details ON details.lecture_id = lectures.id, json_each(details.detail_json, '$.sections') AS s, json_each(s.value, '$.points') AS p
-      WHERE lectures.user_id = ? ORDER BY lectures.created_at DESC, lectures.rowid DESC, s.key, p.key`).all(userId) as unknown as { lecture: string; text: string | null; t: number | null }[];
+      WHERE lectures.user_id = ? AND (? IS NULL OR lectures.course_id = ?)
+      ORDER BY lectures.created_at DESC, lectures.rowid DESC, s.key, p.key`).all(userId, courseId, courseId) as unknown as { lecture: string; text: string | null; t: number | null }[];
+  }
+  /* The notes and transcript of a student's lectures (of one course when courseId is given) as GET /lectures/:id shows
+     them, newest first, for the find page (GET /search?find=1, find.ts): not a study pack whose notes are being written
+     again from a recording added to it, which has none to show then. Each lecture's JSON is parsed only when the search
+     gets to it, so a search that has found its 80 lectures parses no more. */
+  *findable(userId: string, courseId: string | null): Generator<FindLecture> {
+    const rows = this.db.prepare(`SELECT lectures.id, lectures.title, json_extract(details.detail_json, '$.kind') AS kind,
+        json_extract(details.detail_json, '$.sections') AS sections, json_extract(details.detail_json, '$.transcript') AS transcript
+      FROM lectures JOIN details ON details.lecture_id = lectures.id
+      WHERE lectures.user_id = ? AND (? IS NULL OR lectures.course_id = ?) AND NOT (lectures.status = 'processing' AND lectures.refile = 0)
+      ORDER BY lectures.created_at DESC, lectures.rowid DESC`).all(userId, courseId, courseId) as unknown as { id: string; title: string; kind: string | null; sections: string | null; transcript: string | null }[];
+    for (const r of rows) yield {
+      id: r.id, title: r.title, ...(r.kind === "slides" ? { kind: "slides" as const } : {}),
+      sections: r.sections ? JSON.parse(r.sections) : [], transcript: r.transcript ? JSON.parse(r.transcript) : []
+    };
   }
   /* The exam radar from a day on: dates said in the student's lectures and dates they added by hand (radar_dates), by date. */
   upcoming(userId: string, fromDate: string) {
@@ -832,10 +862,19 @@ export class Store {
   addMark(lectureId: string, t: number, kind: MarkKind) {
     return Number(this.db.prepare("INSERT OR IGNORE INTO marks (lecture_id, t, kind, created_at) VALUES (?, ?, ?, ?)").run(lectureId, t, kind, now()).changes) > 0;
   }
-  marks(lectureId: string): Mark[] {
-    return (this.db.prepare("SELECT t, kind FROM marks WHERE lecture_id = ? ORDER BY t, kind").all(lectureId) as unknown as Mark[]).map(m => ({ t: m.t, kind: m.kind }));
+  /* Words typed in class (kind "note"). The same words at the same moment twice are kept once; false then. */
+  addClassNote(lectureId: string, t: number, text: string) {
+    return Number(this.db.prepare("INSERT OR IGNORE INTO class_notes (lecture_id, t, text, created_at) VALUES (?, ?, ?, ?)").run(lectureId, t, text, now()).changes) > 0;
   }
-  markCount(lectureId: string) { return Number((this.db.prepare("SELECT COUNT(*) AS n FROM marks WHERE lecture_id = ?").get(lectureId) as { n: number }).n); }
+  /* The marks and the notes typed in class, by time; at the same moment, in the order they were made. */
+  marks(lectureId: string): Mark[] {
+    return (this.db.prepare(`SELECT t, kind, NULL AS text, 0 AS n FROM marks WHERE lecture_id = ?
+      UNION ALL SELECT t, 'note', text, id FROM class_notes WHERE lecture_id = ? ORDER BY t, kind, n`).all(lectureId, lectureId) as unknown as (Mark & { text: string | null })[])
+      .map(m => m.text === null ? { t: m.t, kind: m.kind } : { t: m.t, kind: m.kind, text: m.text });
+  }
+  markCount(lectureId: string) {
+    return Number((this.db.prepare("SELECT (SELECT COUNT(*) FROM marks WHERE lecture_id = ?) + (SELECT COUNT(*) FROM class_notes WHERE lecture_id = ?) AS n").get(lectureId, lectureId) as { n: number }).n);
+  }
 
   addFeedback(lectureId: string, userId: string, text: string) {
     this.db.prepare("INSERT INTO feedback (lecture_id, user_id, text, created_at) VALUES (?, ?, ?, ?)").run(lectureId, userId, text, now());

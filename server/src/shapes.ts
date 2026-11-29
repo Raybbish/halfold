@@ -55,7 +55,7 @@ export const HomeSchema: z.ZodType<Home> = z.strictObject({
   user: UserSchema, courses: z.array(CourseSchema), lectures: z.array(LectureSchema), upcoming: z.array(UpcomingSchema),
   week: WeekSchema.optional(), settings: SettingsSchema.optional(), usage: UsageSchema.optional(), today: ymd.optional(),
   reviewCount: z.number().int().nonnegative().optional(),
-  schoolGuess: SchoolGuessSchema.optional(),
+  schoolGuess: SchoolGuessSchema.optional(), features: z.array(z.string().min(1)).optional(),
   billing: BillingViewSchema.optional()
 });
 
@@ -63,23 +63,27 @@ export const AudioSchema: z.ZodType<Audio> = z.strictObject({ url: z.string().nu
 export const AlertSchema: z.ZodType<Alert> = z.strictObject({ t: seconds, kind: z.string().min(1), text: z.string().min(1) });
 export const PointSchema: z.ZodType<Point> = z.strictObject({
   t: seconds.nullable(), text: z.string().min(1), zhHant: z.string().optional(), zhHans: z.string().optional(), zh: z.string().optional(),
-  off: z.boolean().optional(), slide: z.number().int().positive().nullable().optional(), mine: z.boolean().optional()
-});
+  off: z.boolean().optional(), slide: z.number().int().positive().nullable().optional(), mine: z.boolean().optional(),
+  /* API-CHANGES.md 17: a star is only ever true (taken away, it is left out); orig is there exactly when edited is. */
+  star: z.literal(true).optional(), edited: z.literal(true).optional(), orig: z.string().min(1).optional(), id: id.optional()
+}).refine(p => !!p.edited === (p.orig !== undefined), "a point is edited exactly when it keeps the text Halfold wrote (orig)");
 /* A section can lose all its points when the student deletes them (phase 3); it stays, so the places of the other
    sections do not move (the edit endpoints find a point by its section and place). New notes never have one. */
 export const SectionSchema: z.ZodType<Section> = z.strictObject({ title: z.string().min(1), slides: z.string().optional(), start: seconds, end: seconds, points: z.array(PointSchema) });
 export const SlideSchema: z.ZodType<Slide> = z.strictObject({ n: z.number().int().positive(), title: z.string(), image: z.string().nullable().optional() });
 export const LineSchema: z.ZodType<Line> = z.strictObject({ t: seconds, text: z.string().min(1) });
-export const FlashcardSchema: z.ZodType<Flashcard> = z.strictObject({ q: z.string().min(1), a: z.string().min(1) });
+export const FlashcardSchema: z.ZodType<Flashcard> = z.strictObject({ q: z.string().min(1), a: z.string().min(1), t: seconds.nullable().optional() });
 const quizFields = {
   q: z.string().min(1), opts: z.array(z.string().min(1)).min(2), a: z.number().int().nonnegative(), why: z.string().optional(), t: seconds.nullable().optional()
 };
-export const MarkSchema: z.ZodType<Mark> = z.strictObject({ t: seconds, kind: z.enum(["important", "lost"]) });
+export const MarkSchema: z.ZodType<Mark> = z.strictObject({ t: seconds, kind: z.enum(["important", "lost", "note"]), text: z.string().min(1).optional() })
+  .refine(m => (m.kind === "note") === (m.text !== undefined), "a mark has text exactly when it is a note typed in class");
 const answerIsAnOption = (q: { a: number; opts: string[] }) => q.a < q.opts.length;
 export const QuizSchema: z.ZodType<QuizQuestion> = z.strictObject(quizFields).refine(answerIsAnOption, "the answer index is not one of the options");
 export const DetailSchema: z.ZodType<Detail> = z.strictObject({
   kind: z.literal("slides").optional(),
-  summary: z.array(z.string().min(1)).min(1).max(5).optional(), marks: z.array(MarkSchema).optional(),
+  /* The model writes at most 5 lines (normalize.ts); the student may write up to 10 (PATCH /lectures/:id). */
+  summary: z.array(z.string().min(1)).min(1).max(10).optional(), marks: z.array(MarkSchema).optional(),
   audio: AudioSchema.nullable().optional(), progress: z.strictObject({ known: z.array(z.number().int().nonnegative()) }).optional(),
   alerts: z.array(AlertSchema), sections: z.array(SectionSchema).min(1), slides: z.array(SlideSchema), transcript: z.array(LineSchema),
   flashcards: z.array(FlashcardSchema), quiz: z.array(QuizSchema)
@@ -119,8 +123,26 @@ export const ReviewPackSchema: z.ZodType<ReviewPack> = z.union([
 export const AskReplySchema: z.ZodType<AskReply> = z.strictObject({ answer: z.string().min(1), refs: z.array(LineSchema).max(4) });
 export const ReviewCardSchema: z.ZodType<ReviewCard> = z.strictObject({ lectureId: id, lecture: z.string(), index: z.number().int().nonnegative(), q: z.string().min(1), a: z.string().min(1) });
 export const ReviewReplySchema: z.ZodType<ReviewReply> = z.strictObject({ cards: z.array(ReviewCardSchema) });
+/* GET /search?q= (API-CHANGES.md section 4): points only, at most 20. With find=1 (section 18): notes, topics and transcript
+   lines, at most 6 of each lecture in `lectures` (whose n counts them all), grouped and in its order, at most 80 lectures. */
+const place = z.number().int().nonnegative();
 export const NoteHitSchema: z.ZodType<NoteHit> = z.strictObject({ lecture: id, text: z.string().min(1), t: seconds.nullable() });
-export const SearchReplySchema: z.ZodType<SearchReply> = z.strictObject({ results: z.array(NoteHitSchema).max(20) });
+export const FoundHitSchema: z.ZodType<NoteHit> = z.union([
+  z.strictObject({ lecture: id, kind: z.literal("note"), text: z.string().min(1), t: seconds.nullable(), section: place, index: place, id: id.optional(),
+    zhHans: z.string().min(1).optional(), zhHant: z.string().min(1).optional(), off: z.boolean(), mine: z.boolean(), star: z.boolean() })
+    .refine(h => (h.zhHans === undefined) === (h.zhHant === undefined), "an explanation comes in both scripts"),
+  z.strictObject({ lecture: id, kind: z.literal("topic"), text: z.string().min(1), t: seconds.nullable(), section: place }),
+  z.strictObject({ lecture: id, kind: z.literal("said"), text: z.string().min(1), t: seconds })
+]);
+export const SearchReplySchema: z.ZodType<SearchReply> = z.union([
+  z.strictObject({ results: z.array(NoteHitSchema).max(20) }),
+  z.strictObject({ results: z.array(FoundHitSchema).max(80 * 6), lectures: z.array(z.strictObject({ lecture: id, n: place })).max(80), more: z.literal(true).optional() })
+    .refine(r => {
+      const order = r.lectures.map(l => l.lecture), at = r.results.map(h => order.indexOf(h.lecture));
+      return new Set(order).size === order.length && at.every((i, k) => i >= 0 && (k === 0 || i >= at[k - 1]))
+        && r.lectures.every(l => r.results.filter(h => h.lecture === l.lecture).length === Math.min(6, l.n));
+    }, "the places of each lecture come together, in the order of lectures, at most 6 of its n")
+]);
 /* Phase 4: plans (INTEGRATION.md 3.4). */
 export const PlanSchema: z.ZodType<Plan> = z.strictObject({ id, name: z.string().min(1), priceText: z.string().min(1), features: z.array(z.string().min(1)).optional() });
 export const PlansSchema: z.ZodType<Plans> = z.strictObject({ plans: z.array(PlanSchema), current: id.nullable() })

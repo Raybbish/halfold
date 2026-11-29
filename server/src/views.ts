@@ -37,6 +37,10 @@ export function upcomingView(u: UpcomingRow): Upcoming {
   return { date: u.date, kind: u.kind, text: u.text, course: u.course_code, lecture: u.lecture_id, t: u.t, ...(u.id ? { id: u.id } : {}) };
 }
 
+/* What this server takes beyond INTEGRATION.md (the designer's front end turns parts on by them). "notes2": the edits of
+   2026-11-26 (API-CHANGES.md 17). Not "events": usage counts are not taken. */
+export const FEATURES = ["notes2"];
+
 /* usage is kept for the settings page of the front end that has no plan page yet: minutesLimit is a whole day, so nothing
    is refused by it; audioDays only while the student's recordings are not kept for good (billing.ts keepsForGood). */
 export function homeView(d: { store: Store; config: Config; billing: Billing }, user: UserRow, now = new Date()): Home {
@@ -52,6 +56,7 @@ export function homeView(d: { store: Store; config: Config; billing: Billing }, 
     usage: { minutesToday: liveMinutesToday(store, user.id, config.timezone, now), minutesLimit: 1440, ...(forGood || keep === null ? {} : { audioDays: keep }) },
     today, reviewCount: store.reviewCards(user.id).length,
     ...(guess ? { schoolGuess: guess } : {}),
-    billing: d.billing.view(user.id, now)
+    billing: d.billing.view(user.id, now),
+    features: [...FEATURES]
   };
 }

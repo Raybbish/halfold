@@ -302,8 +302,8 @@
 | 接口 | 行为 |
 |---|---|
 | `PATCH /lectures/:id` `{title}` / `{course}` | 两种都支持（API-CHANGES 第 1 节），一起给也行。标题 1 到 200 字。`course` 必须是自己的课程，否则 404。id、分享链接、进度、录音都不变；`upcoming` 的课程编号跟着变（`GET /home` 通过课堂查课程编号） |
-| `PATCH /lectures/:id/points` `{section, index, text}` | 只改文字；时间、页码、`off`、中文解释都不动（前端改完也是只换文字） |
-| `POST /lectures/:id/points` `{section, text}` | 加在这一节最后，回 `{t: null, text, mine: true, off: false, slide: null}` |
+| `PATCH /lectures/:id/points` `{section, index, text}` | 只改文字；时间、页码、`off` 都不动。2026-11-29 起也收 `star`、`tr`、`expect`、`id`，回这条要点，改了文字会重写中文解释：见 API-CHANGES 第 17 节和 `src/editing.ts` |
+| `POST /lectures/:id/points` `{section, text}` | 加在这一节最后，回 `{t: null, text, mine: true, off: false, slide: null, id}`；带 `index` 时插在那里（API-CHANGES 第 17 节） |
 | `DELETE /lectures/:id/points` `{section, index}` | 删掉。一节删空了也留着（`points: []`），后面几节的序号不变；前端删完也是这样 |
 | 编辑笔记共同的 | 要点按“第几节第几个”定位（INTEGRATION 第 2 节），所以顺序不能变：新加的放在最后，空的节保留。找不到回 404“This note is no longer there. Open the lecture again...”。文字 1 到 2000 字（前端限 600）。笔记没写好回 409；补传课件处理中回 409“Sid is putting the notes under the slides. Try again in a minute.”，这样处理完写回的笔记不会盖掉刚改的 |
 | `PUT /lectures/:id/progress` `{known, quizScore}` | 存下来，`GET /lectures/:id` 的 `detail.progress.known` 就是它（去重、排序）。`quizScore` 为 `null`（这次没做完测验）时保留上一次的分数。分数目前只存不用（`week` 没做） |
@@ -367,6 +367,7 @@
 - `q` 按空白切成词，转小写（前端已经转过），每个词都要出现在要点里，顺序不限，不必相连。最长 200 字。空的回 `{results: []}`。
 - 新的课在前，同一堂课按笔记里的顺序，最多 20 条。
 - 实现：SQLite 的 `json_each` 从存好的 `detail` 里逐条取出要点，用 JS 比对（SQLite 的 `lower()` 只管 ASCII）。不另建索引表：一个学生几百堂课、几万条要点，一次也就几毫秒，而且编辑、补传课件、存副本都不用多维护一份数据。以后量大了可以换成 FTS5。
+- `course=<id>` 只找一门课（不是自己的课程回 404）。`find=1` 是设计师 “Find in your notes” 页面的找法（API-CHANGES 第 18 节，`src/find.ts`，测试在 `find.test.ts`）：也找中文解释、主题标题和逐字稿，繁简互搜，回复按课堂分组，每堂最多 6 处，最多 80 堂。繁简按字对：OpenCC 只在第一次搜时把每个汉字转一次，查询里的每个字变成“转成同一个简体字的所有字”，笔记本身不转（每次都给全部文字跑 OpenCC，一个 14 MB 的账号一次要 150 毫秒以上，现在约 50 毫秒，大多是 SQLite 取 JSON）。也还是不建索引表。
 
 ## 数据库
 
@@ -779,7 +780,7 @@ webhook 用到：`checkout.session.completed`、`checkout.session.async_payment_
 
 # 按每周时长收费
 
-日期：2026-11-29。设计和规则全文：`docs/superpowers/specs/2026-11-29-billing-design.md`（中文，以它为准）；实现计划：`docs/superpowers/plans/2026-11-29-billing.md`；接口的实际行为见 `API-CHANGES.md` 第 17 节。这一节只记服务器怎么做的、和以前哪里不同。
+日期：2026-11-29。设计和规则全文：`docs/superpowers/specs/2026-11-29-billing-design.md`（中文，以它为准）；实现计划：`docs/superpowers/plans/2026-11-29-billing.md`；接口的实际行为见 `API-CHANGES.md` 第 19 节。这一节只记服务器怎么做的、和以前哪里不同。
 
 **这一节代替**：第四阶段的“方案和额度”（Free/Plus、每月几堂课、每天现场几分钟、每月复习包、Plus 档）和“方案和付款”里讲订阅的部分；“一次付清和退款”里的卡片（`plus-month`、`plus-semester`）、`passes` 表、按退回比例扣天数。照旧的：登录；Stripe 一次付清、webhook 验签名、“不只靠 webhook”、新 Checkout 关掉旧的；退款和争议的“同一事件只算一次”的做法（现在用在余额和学期通上）。
 
@@ -795,7 +796,7 @@ webhook 用到：`checkout.session.completed`、`checkout.session.async_payment_
 - **记账**：`pipeline.ts` 读出录音长度（`setDuration`）之后调 `Billing.counted`，按这堂课录音到手的那一周、那个月（`media_at`：现场录是开始录的时间，上传是文件传完，链接是贴上链接），用同周同月**其他**课已经用掉的，分成免费、推广、付费（扣余额，按分四舍五入，到月封顶为止）、欠下周（`meter.ts split`），写进 `usage`（扣的钱同时是 `money` 里一行）。同一堂课再算一次（长度变了、重试）只改它自己那一行。写笔记失败（`setFailed`）删掉这一行，钱回来；删课不删。复制的分享笔记、只有课件的学习包不算；学习包补了录音，从那时起按上传算。去重复用（`reused_from`）的课照算。
 - **什么时候拦**（`Billing.checkStart`）：`POST /lectures` 的 `record`、`tab`、`upload`、`link`，以及文件传完（`POST /lectures/:id/recording`，包括学习包补录音）、贴上链接（`POST /lectures/:id/link`）时。免费方案 `free.leftSeconds` 用完回 402 `free_quota`；按小时付免费、推广用完、余额为 0 且本月没到封顶回 402 `balance_empty`；学期通、按小时付本周已录满 `paid.weeklyHours` 回 429 `weekly_cap`。“已用”包括正在录、正在写笔记还没记账的课（`live_audio`；上传的课是文件传完时 ffprobe 读出的长度，存在 `client_duration`，`finish` 时浏览器给的长度会替换它），按它记账时会怎么算：替全班免费的课不占免费时长和余额，只算每周上限。文件重传时，这堂课原来的文件不算在它自己头上（`checkStart` 的 `except`）。替全班免费的课碰到每周上限时，429 和现场录的提示都不说 “paid plans”（学生可能是免费方案）。错误回复 `{ message, reason }`（`http/errors.ts`）。
 - **现场录**：分段到时，`Billing.liveLimit` 算这堂课还能录多少秒才碰到限制（免费时长 / 余额 / 每周上限）；剩 5 分钟和用完时各发一条提示（`live_limit` 1、3），都说这堂课照样录完，用完那条说多出来的怎么算。**不再因为时长停录**；`live_limit` 2 只剩超过 `MAX_UPLOAD_MB` 停录（回 410）。
-- **`GET /home` 的 `billing`**（INTEGRATION 3.6，`src/types.ts BillingView`，`Billing.view`）：每个字段的意思见 API-CHANGES 第 17 节。`classFree` 是学生分享过的课程各一项，读者数按当前学期数；`referral` 的 `earned`、`sharePct` 是 0（不分钱）；`payg.cardLast4` 永远 `""`。旧的 `usage` 留着给现在的设置页：`minutesToday` 照算，`minutesLimit` 1440，不给 `lecturesThisMonth`、`lecturesLimit`，`audioDays` 只在不付费时给。
+- **`GET /home` 的 `billing`**（INTEGRATION 3.6，`src/types.ts BillingView`，`Billing.view`）：每个字段的意思见 API-CHANGES 第 19 节。`classFree` 是学生分享过的课程各一项，读者数按当前学期数；`referral` 的 `earned`、`sharePct` 是 0（不分钱）；`payg.cardLast4` 永远 `""`。旧的 `usage` 留着给现在的设置页：`minutesToday` 照算，`minutesLimit` 1440，不给 `lecturesThisMonth`、`lecturesLimit`，`audioDays` 只在不付费时给。
 - **`GET /plans`** 两张卡片 Free、Semester pass（`current` 学期通时是 `term`，否则 `free`）；**`POST /checkout`** 只认 `term`（`Billing.buyTerm`），其他 404。结束日是 `plans.json term.ends` 里第一个离今天至少 `term.minDays` 天的学期最后一天，写在 `checkouts.plan` 里，付款前改了文件也不变。
 - **按小时付**（`setPayg`、`topUp`）：先付后用，不存卡、月底不扣。`/billing/payg` 开关；`/billing/topup` 开 Checkout（`kind: "topup"`，金额存成分），付完 `credit` 加余额，开着按小时付。余额只有退款才会为负。
 - **付款和退款**（`applyCheckout`、`moneyBack`、`takeBack`）：同一个 Checkout 只处理一次（`checkouts.status` 离开 `open` 和进账同一个事务）；充值退款按 `checkouts.returned` 记已退的比例，只扣新退的；学期通全额退款或争议输了马上结束（`term_until` 设为现在），部分退款不动。`term_checkout` 是付着现在这张学期通的 Checkout：付款时只有它让 `term_until` 变长才接手（同一天付了两次、手动给的更长，都不接手）；退款只动 `term_checkout` 那张，结束前先看学生有没有别的已付、没全额退、最后一天还没过的学期通 Checkout，有就换成它（到它那天，不往后挪）；`plan -- give --term-until`（`Billing.giveTerm`）清空 `term_checkout`，之后退 Stripe 的那张不影响手动给的；还没记上的付款（漏了 webhook）被退款时先用付款 id 向 Stripe 查，记上再扣。

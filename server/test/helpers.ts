@@ -14,6 +14,7 @@ import { createApp } from "../src/app";
 import { LiveTranscriber } from "../src/live/transcriber";
 import type { CatchUpCall, CatchUpInput, CatchUpWriter } from "../src/notes/catchup";
 import type { AskCall, AskInput, AskWriter } from "../src/notes/ask";
+import type { ExplainCall, ExplainInput, ExplainWriter } from "../src/notes/explain";
 import type { Transcriber, Transcript, Word } from "../src/stt/types";
 import type { NotesCall, NotesInput, NotesWriter, Repair, TokenUsage } from "../src/notes/types";
 import type { SlidesInput } from "../src/notes/slides";
@@ -119,6 +120,24 @@ export class StubAsk implements AskWriter {
   async answer(input: AskInput): Promise<AskCall> {
     this.calls.push(input);
     const next = this.replies.length ? this.replies.shift()! : { answer: "About " + input.question, refs: [0] };
+    if (next instanceof Error) throw Object.assign(next, { usage: this.usage, startedAt: new Date() });
+    return { ...next, usage: this.usage, startedAt: new Date() };
+  }
+  usd(u: TokenUsage) { return { usd: (u.inputTokens * 0.3 + u.outputTokens * 1.2) / 1e6, meta: { peak: false } }; }
+}
+
+/* A point's explanation written again: each reply is {zhHans, zhHant} or an Error. With none queued, the explanation
+   names the new text. gate: while set, every call waits for it (a slow model). */
+export class StubExplain implements ExplainWriter {
+  readonly provider = "stub-explain"; readonly model = "stub-flash";
+  calls: ExplainInput[] = [];
+  replies: ({ zhHans: string; zhHant: string } | Error)[] = [];
+  gate: Promise<void> | null = null;
+  usage: TokenUsage = { inputTokens: 300, cachedInputTokens: 0, outputTokens: 80, reasoningTokens: 0 };
+  async explain(input: ExplainInput, signal?: AbortSignal): Promise<ExplainCall> {
+    this.calls.push(input);
+    if (this.gate) await Promise.race([this.gate, new Promise((_, no) => signal?.addEventListener("abort", () => no(signal.reason), { once: true }))]);
+    const next = this.replies.length ? this.replies.shift()! : { zhHans: "新解释：" + input.text, zhHant: "新解釋：" + input.text };
     if (next instanceof Error) throw Object.assign(next, { usage: this.usage, startedAt: new Date() });
     return { ...next, usage: this.usage, startedAt: new Date() };
   }
@@ -289,7 +308,7 @@ export class StubPayments implements Payments {
 
 export interface TestServer {
   dir: string; config: Config; store: Store; files: FileStore; media: StubMedia | Media; stt: StubStt; notes: StubNotes; pipeline: Pipeline;
-  live: LiveTranscriber; catchUp: StubCatchUp; ask: StubAsk; packs: ReviewPacks; billing: Billing; mailer: StubMailer; payments: StubPayments;
+  live: LiveTranscriber; catchUp: StubCatchUp; ask: StubAsk; explain: StubExplain; packs: ReviewPacks; billing: Billing; mailer: StubMailer; payments: StubPayments;
   links: StubLinks;
   app: ReturnType<typeof createApp>;
   call(method: string, p: string, o?: { token?: string; json?: unknown; body?: FormData | string | Uint8Array; headers?: Record<string, string> }): Promise<{ status: number; body: any; text: string }>;
@@ -319,8 +338,8 @@ export function setup(o: { env?: Record<string, string>; media?: Media; slides?:
   const payments = new StubPayments(), mailer = new StubMailer();
   const billing = new Billing({ config, store, payments: o.payments === false ? null : typeof o.payments === "object" ? o.payments : payments });
   const pipeline = new Pipeline({ config, store, files, media, stt, notes, slides, links: linksOn ? links : null, meter: billing });
-  const live = new LiveTranscriber({ config, store, files, media, stt }), catchUp = new StubCatchUp(), ask = new StubAsk(), packs = new ReviewPacks({ config, store, notes });
-  const app = createApp({ config, store, files, media, jobs: pipeline, live, catchUp, ask, packs, billing, mailer, links: linksOn ? links : null });
+  const live = new LiveTranscriber({ config, store, files, media, stt }), catchUp = new StubCatchUp(), ask = new StubAsk(), explain = new StubExplain(), packs = new ReviewPacks({ config, store, notes });
+  const app = createApp({ config, store, files, media, jobs: pipeline, live, catchUp, ask, explain, packs, billing, mailer, links: linksOn ? links : null });
   const call: TestServer["call"] = async (method, p, c = {}) => {
     const headers: Record<string, string> = { ...(c.headers || {}) };
     if (c.token) headers.Authorization = "Bearer " + c.token;
@@ -332,7 +351,7 @@ export function setup(o: { env?: Record<string, string>; media?: Media; slides?:
     return { status: r.status, body: parsed, text };
   };
   return {
-    dir, config, store, files, media, stt, notes, pipeline, live, catchUp, ask, packs, billing, mailer, payments, links, app, call,
+    dir, config, store, files, media, stt, notes, pipeline, live, catchUp, ask, explain, packs, billing, mailer, payments, links, app, call,
     async signIn(code = "CODE-A", name = "") {
       const u = store.userByCode(code); if (!u) throw new Error("no invite code " + code);
       if (name) store.setUserName(u.id, name);

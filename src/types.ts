@@ -43,6 +43,7 @@ export interface Home {
   today?: string;
   reviewCount?: number;      // flashcards not marked as known yet, in all the student's lectures (Review in the sidebar)
   schoolGuess?: SchoolGuess;   // the school the email address points to, while the student has not saved one
+  features?: string[];       // "notes2": the server takes the 2026-11-26 note edits (API-CHANGES.md 17)
   billing?: BillingView;       // the student's plan and recording time (INTEGRATION.md 3.6); left out by a server without it
 }
 
@@ -95,15 +96,22 @@ export interface Point {
   off?: boolean;             // said in class but not on the slides
   slide?: number | null;
   mine?: boolean;
+  /* The 2026-11-26 round (API-CHANGES.md 17), used when GET /home lists "notes2" in features. star: the student's own
+     highlight, private (never on the shared page). edited: a point Halfold wrote whose text the student changed; orig is
+     the text Halfold wrote. id: stable within its lecture; edits may name the point by it. */
+  star?: boolean;
+  edited?: boolean;
+  orig?: string;
+  id?: string;
 }
 export interface Section { title: string; slides?: string; start: number; end: number; points: Point[] }
 export interface Slide { n: number; title: string; image?: string | null }
 export interface Line { t: number; text: string }
-export interface Flashcard { q: string; a: string }
+export interface Flashcard { q: string; a: string; t?: number | null }   // t: the moment of the lecture the card is about
 export interface QuizQuestion { q: string; opts: string[]; a: number; why?: string; t?: number | null }
-/* A moment the student marked while recording: "important", or "lost" (they did not follow). */
-export type MarkKind = "important" | "lost";
-export interface Mark { t: number; kind: MarkKind }
+/* A moment the student marked while recording: "important", "lost" (they did not follow), or "note": words they typed, in text. */
+export type MarkKind = "important" | "lost" | "note";
+export interface Mark { t: number; kind: MarkKind; text?: string }
 export interface Detail {
   /* "slides": a study pack written from the slide deck alone. No transcript, alerts or times: each point has t null and
      the slide it explains, and nothing is "off". */
@@ -142,9 +150,15 @@ export interface ChunkReply { segments: Line[]; alerts: Alert[] }
 export interface StatusReply { status: LectureStatus }
 export interface CatchUpReply { points: string[] }
 export interface UrlReply { url: string | null }
-/* GET /search?q= (added after the migration): points in the notes of every lecture that match */
-export interface NoteHit { lecture: string; text: string; t: number | null }
-export interface SearchReply { results: NoteHit[] }
+/* GET /search?q= (added after the migration): points in the notes of every lecture that match. With find=1 (the "find
+   in notes" page, API-CHANGES.md 18) also topic titles and transcript lines, each with its kind and place; lectures: every
+   lecture found, newest first, n its places (results has at most 6 of each); more: lectures were left out. */
+export interface NoteHit {
+  lecture: string; text: string; t: number | null;
+  kind?: "note" | "topic" | "said"; section?: number; index?: number; id?: string;
+  zhHans?: string; zhHant?: string; off?: boolean; mine?: boolean; star?: boolean;
+}
+export interface SearchReply { results: NoteHit[]; lectures?: { lecture: string; n: number }[]; more?: boolean }
 /* POST /lectures/:id/ask: the answer, and the lines of the transcript it rests on (refs), to listen to again */
 export interface AskReply { answer: string; refs: Line[] }
 /* GET /review: every flashcard not marked as known, from every lecture with notes (lecture: its title) */

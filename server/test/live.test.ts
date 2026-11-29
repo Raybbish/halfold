@@ -324,7 +324,7 @@ test("Catch me up: nothing yet; the last five minutes; the model failing; not fo
   const s = live(setup()); t.after(() => s.close());
   const token = await s.signIn(), id = await liveLecture(s, token, { language: "en-yue" });
   const empty = await s.call("POST", `/lectures/${id}/catch-up`, { token });
-  assert.deepEqual(CatchUpReplySchema.parse(empty.body), { points: ["Nothing has been said yet that Hal can sum up. Try again in a minute."] });
+  assert.deepEqual(CatchUpReplySchema.parse(empty.body), { points: ["Nothing has been said yet that Halfold can sum up. Try again in a minute."] });
   assert.equal(s.catchUp.calls.length, 0);
 
   for (const seq of [0, 1, 2]) await send(s, token, id, seq);
@@ -343,7 +343,7 @@ test("Catch me up: nothing yet; the last five minutes; the model failing; not fo
 
   s.catchUp.replies.push(new Error("the reply had no points"));
   const failed = await s.call("POST", `/lectures/${id}/catch-up`, { token });
-  assert.equal(failed.status, 502); assert.equal(failed.body.message, "Hal could not sum up the last few minutes just now. Try again in a moment.");
+  assert.equal(failed.status, 502); assert.equal(failed.body.message, "Halfold could not sum up the last few minutes just now. Try again in a moment.");
   assert.equal(s.store.costs().filter(c => c.stage === "catchup").length, 3);   // paid for even when unusable
 
   const up = await uploadedLecture(s, token);

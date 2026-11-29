@@ -35,7 +35,7 @@ const OPEN_CHECKOUT_MS = 86400_000;   // a Stripe Checkout link works for 24 hou
 const HOUR = 3600;
 /* Where Stripe sends the student back after paying or cancelling, after the site's address: the settings page, which
    shows the plans and the balance until the front end has its plan page. The front-end PR that adds #/plan changes this
-   to "/#/plan" (and API-CHANGES.md 17 with it). */
+   to "/#/plan" (and API-CHANGES.md 19 with it). */
 export const PAID_RETURN = "/#/settings";
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
 

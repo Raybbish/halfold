@@ -1,5 +1,5 @@
 /* Phase 4: the student's settings, plans and payment: the semester pass, pay as you go and its top ups
-   (reference/INTEGRATION.md sections 2 and 3.4, API-CHANGES.md sections 8 and 17), and Stripe's webhook. The logic of
+   (reference/INTEGRATION.md sections 2 and 3.4, API-CHANGES.md sections 8 and 19), and Stripe's webhook. The logic of
    billing is in billing.ts, signing in in login.ts. Paths are under /api. */
 import { Hono, type Context } from "hono";
 import type { Plans, UrlReply } from "../../src/types";
