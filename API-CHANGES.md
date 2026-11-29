@@ -585,7 +585,7 @@
 格式照 INTEGRATION 3.6（`src/types.ts` 的 `BillingView`），每个数都由服务器算好：
 
 - `plan`：`free`、`payg`（按小时付，从预付的余额扣）或 `term`（学期通）。`currency` 是符号 `"HK$"`。
-- `free`：`weeklySeconds` 每周免费时长（5400），`leftSeconds` 本周还剩（已扣掉上周欠的，**包括**没用完的推广时长；正在录、正在写笔记的课也算进去），`bonusSeconds` 没用完的推广时长，`resetsOn` 下周一。
+- `free`：`weeklySeconds` 每周免费时长（5400），`leftSeconds` 本周还剩（已扣掉上周欠的，**包括**没用完的推广时长；正在录、正在写笔记的课也算进去），`bonusSeconds` 没用完的推广时长，`resetsOn` 免费时长回来的那个周一：一般是下周一；欠的超过一周的免费时长时（比如一堂 3 小时的课），是再往后第一个还有免费时长的周一。402 的 `message` 写的也是这一天。
 - `paid`：付费每周上限（54000）和本周所有要算时长的课的秒数。
 - `payg`：`ratePerHour` 4、`monthlyCap` 118、`monthSeconds` 本月从余额付的秒数、`monthAmount` 本月扣的钱（港币，一位小数）、`billOn` 这个月最后一天、`method` 打开时 `"balance"` 否则 `null`、`cardLast4` 永远 `""`（不存卡）、`balance` 余额、`topUpOptions` `[50, 118, 236]`。
 - `term`：`price` 398、`endsOn` 现在买的学期通到哪天（学期通有效时是学生自己那张的最后一天；没有可卖的日期时 `null`）。

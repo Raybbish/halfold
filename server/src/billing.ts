@@ -49,8 +49,9 @@ const mediaAt = (l: LectureRow) => isLive(l) ? l.created_at : l.media_at ?? l.cr
    browser gave when it was finished. */
 const soFar = (l: LectureRow) => l.duration ?? (l.live_audio > 0 ? l.live_audio : l.client_duration ?? 0);
 
-/* What the student has left in a week and a month, and the recording of that week. */
-interface Standing { plan: PlanId; week: string; month: string; a: Allowance; weekSeconds: number }
+/* What the student has left in a week and a month, and the recording of that week. owing: what the lectures still in
+   progress that week would owe to the weeks after, on top of the ledger's debt. */
+interface Standing { plan: PlanId; week: string; month: string; a: Allowance; weekSeconds: number; owing: number }
 export type LiveLimit = { left: number; by: "free" | "balance" | "weekly" | null };
 
 export class Billing implements Meter {
@@ -83,7 +84,7 @@ export class Billing implements Meter {
     const inWeek = store.usageInWeek(userId, week).filter(u => u.lecture_id !== except);
     const inMonth = store.usageInMonth(userId, month).filter(u => u.lecture_id !== except);
     const owed = store.debtsBefore(userId, week).map(x => mine && x.week === mine.week ? { ...x, seconds: x.seconds - mine.debt_seconds } : x);
-    return { plan, week, month, weekSeconds: total(inWeek, "seconds"), a: {
+    return { plan, week, month, weekSeconds: total(inWeek, "seconds"), owing: 0, a: {
       plan, classFree: false,
       freeLeft: weekly - carryInto(week, owed, weekly) - total(inWeek, "free_seconds"),
       bonusLeft: store.bonusTotal(userId) - store.bonusUsed(userId, except),
@@ -101,11 +102,22 @@ export class Billing implements Meter {
          has no usage row, and is not counted for it. */
       if (l.id === except || l.refile || weekOf(new Date(mediaAt(l)), tz) !== week) continue;
       const s = split(soFar(l), st.a);
-      st.a.freeLeft -= s.free; st.a.bonusLeft -= s.bonus; st.a.capLeftCents -= s.cents; st.a.balanceCents -= s.cents; st.weekSeconds += soFar(l);
+      st.a.freeLeft -= s.free; st.a.bonusLeft -= s.bonus; st.a.capLeftCents -= s.cents; st.a.balanceCents -= s.cents; st.weekSeconds += soFar(l); st.owing += s.debt;
     }
     return st;
   }
   private freeLeft(a: Allowance) { return Math.max(0, a.freeLeft) + Math.max(0, a.bonusLeft); }
+  /* The Monday free time is back after the standing's week. What is owed (by that week's lectures too, those in progress
+     included) is paid back a week's free time at a time, so after a long lecture next week's can all go to it: the
+     first week from next Monday that has some free time left. */
+  private backOn(userId: string, st: Standing) {
+    const weekly = this.book.free.weeklyHours * HOUR, next = addDays(st.week, 7);
+    if (weekly <= 0) return next;   // no free time at all on this server: nothing comes back
+    const owed = [...this.d.store.debtsBefore(userId, next), ...(st.owing > 0 ? [{ week: st.week, seconds: st.owing }] : [])];
+    let w = next;
+    while (weekly - carryInto(w, owed, weekly) <= 0) w = addDays(w, 7);
+    return w;
+  }
 
   /* The pipeline (Meter): the lecture's length is known, or read again. A saved copy of shared notes and a study pack
      from slides alone record nothing. Divided by the plan the student is on now. */
@@ -129,14 +141,14 @@ export class Billing implements Meter {
      empty balance and the month's ceiling not reached; 429 weekly_cap on a paid plan past its hours this week. A
      recording in progress is never stopped for these. */
   checkStart(userId: string, courseId: string, at = new Date()) {
-    const st = this.standing(userId, at), b = this.book, back = shortDate(addDays(st.week, 7)), classFree = this.freeCourse(courseId, at);
-    const left = this.freeLeft(st.a);
+    const st = this.standing(userId, at), b = this.book, classFree = this.freeCourse(courseId, at);
+    const left = this.freeLeft(st.a), back = left <= 0 ? shortDate(this.backOn(userId, st)) : "";
     if (!classFree && st.plan === "free" && left <= 0)
       fail(402, `You have used this week's free recording time. It is back on Monday ${back}. Until then you can still make a study pack from the slides alone, or see the plans in Settings.`, "free_quota");
     if (!classFree && st.plan === "payg" && left <= 0 && st.a.capLeftCents > 0 && st.a.balanceCents <= 0)
       fail(402, `Your balance and this week's free recording time are used up. Add money to your balance to record now, or wait until Monday ${back}, when the free time is back.`, "balance_empty");
     if ((classFree || st.plan !== "free") && st.weekSeconds >= b.paid.weeklyHours * HOUR)
-      fail(429, `You have recorded the ${hoursText(b.paid.weeklyHours)} a week that paid plans allow. Recording is back on Monday ${back}. Until then you can still make a study pack from the slides alone.`, "weekly_cap");
+      fail(429, `You have recorded the ${hoursText(b.paid.weeklyHours)} a week that paid plans allow. Recording is back on Monday ${shortDate(addDays(st.week, 7))}. Until then you can still make a study pack from the slides alone.`, "weekly_cap");
   }
   /* How many more seconds of this live lecture can be recorded before the student's recording time runs out, and which
      limit that is: the free time (free plan), the balance (pay as you go, unless the month's ceiling is reached), the
@@ -160,7 +172,7 @@ export class Billing implements Meter {
     const month = store.usageInMonth(userId, st.month);
     return {
       plan: st.plan, currency: symbol(b.currency),
-      free: { weeklySeconds: Math.round(b.free.weeklyHours * HOUR), leftSeconds: Math.ceil(this.freeLeft(st.a)), bonusSeconds: Math.ceil(Math.max(0, st.a.bonusLeft)), resetsOn: addDays(st.week, 7) },
+      free: { weeklySeconds: Math.round(b.free.weeklyHours * HOUR), leftSeconds: Math.ceil(this.freeLeft(st.a)), bonusSeconds: Math.ceil(Math.max(0, st.a.bonusLeft)), resetsOn: this.backOn(userId, st) },
       paid: { weeklySeconds: Math.round(b.paid.weeklyHours * HOUR), usedSeconds: Math.round(st.weekSeconds) },
       payg: { ratePerHour: b.payg.ratePerHour, monthlyCap: b.payg.monthlyCap, monthSeconds: Math.round(total(month, "paid_seconds")), monthAmount: units(total(month, "amount_cents")),
         billOn: addDays(monthOf(at, tz).next, -1), method: state.payg_on ? "balance" : null, cardLast4: "", balance: units(store.balanceCents(userId)), topUpOptions: b.payg.topUpOptions },

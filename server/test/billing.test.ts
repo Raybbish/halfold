@@ -102,6 +102,33 @@ test("what is owed comes off next week's free time", async t => {
   assert.equal(s.billing.view(me, new Date(Date.now() + 7 * DAY)).free.leftSeconds, 5400);
 });
 
+test("owed past a whole week's free time: the refusal and resetsOn name the Monday the free time is really back", async t => {
+  const s = setup({ realPlans: true }); t.after(() => s.close());
+  const ann = await s.signIn(), me = uid(s), ben = await s.signIn("CODE-B"), benId = uid(s, "CODE-B");
+  const back = addDays(monday(s), 14);   // next week's free time all goes to what is owed
+  /* A 3-hour lecture: 1.5 hours free, 1.5 hours owed. */
+  lasting(s, 10800);
+  const id = await readyLecture(s, ann);
+  assert.deepEqual([s.store.usage(id)!.free_seconds, s.store.usage(id)!.debt_seconds], [5400, 5400]);
+  assert.equal((await billing(s, ann)).free.resetsOn, back);
+  const r = await add(s, ann, s.store.lecture(id)!.course_id, "upload");
+  assert.equal(r.status, 402); assert.equal(isError(r).reason, "free_quota");
+  assert.ok(isError(r).message.includes(`back on Monday ${shortDate(back)}.`), isError(r).message);
+  /* Next week: nothing free yet, and the same Monday. The week after: full again. */
+  const nextWeek = s.billing.view(me, new Date(Date.now() + 7 * DAY));
+  assert.deepEqual([nextWeek.free.leftSeconds, nextWeek.free.resetsOn], [0, back]);
+  assert.equal(s.billing.view(me, new Date(Date.now() + 14 * DAY)).free.leftSeconds, 5400);
+
+  /* Pay as you go with an empty balance, the time owed by a recording still in progress: the same Monday. */
+  s.store.setBillingState(benId, { payg_on: 1 });
+  const live = (await add(s, ben, await course(s, ben), "record")).body.id as string;
+  s.store.setLiveAudio(live, 10800);
+  assert.equal((await billing(s, ben)).free.resetsOn, back);
+  const e = await add(s, ben, s.store.lecture(live)!.course_id, "upload");
+  assert.equal(e.status, 402); assert.equal(isError(e).reason, "balance_empty");
+  assert.ok(isError(e).message.includes(`wait until Monday ${shortDate(back)},`), isError(e).message);
+});
+
 test("a lecture that fails stops counting, and counts once again after Try again", async t => {
   const s = setup({ realPlans: true }); t.after(() => s.close());
   const token = await s.signIn();
