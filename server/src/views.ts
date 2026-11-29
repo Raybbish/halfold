@@ -36,6 +36,10 @@ export function upcomingView(u: UpcomingRow): Upcoming {
   return { date: u.date, kind: u.kind, text: u.text, course: u.course_code, lecture: u.lecture_id, t: u.t, ...(u.id ? { id: u.id } : {}) };
 }
 
+/* What this server takes beyond INTEGRATION.md (the designer's front end turns parts on by them). "notes2": the edits of
+   2026-11-26 (API-CHANGES.md 17). Not "events": usage counts are not taken. */
+export const FEATURES = ["notes2"];
+
 export function homeView(d: { store: Store; config: Config; billing: Billing }, user: UserRow, now = new Date()): Home {
   const { store, config } = d, today = localDate(now, config.timezone), tier = d.billing.entitlement(user.id, now).tier, lectures = d.billing.lectureUsage(user.id, now);
   const profile = store.profile(user.id), guess = profile?.school ? null : schoolGuess(user.email);
@@ -49,6 +53,7 @@ export function homeView(d: { store: Store; config: Config; billing: Billing }, 
       ...(tier.audioDays !== null ? { audioDays: tier.audioDays } : {}),
       ...(lectures ? { lecturesThisMonth: lectures.used, lecturesLimit: lectures.limit } : {}) },
     today, reviewCount: store.reviewCards(user.id).length,
-    ...(guess ? { schoolGuess: guess } : {})
+    ...(guess ? { schoolGuess: guess } : {}),
+    features: [...FEATURES]
   };
 }

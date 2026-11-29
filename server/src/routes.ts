@@ -18,6 +18,7 @@ import { heldWords, type LiveJobs } from "./live/transcriber";
 import { joinTokens } from "./stt/lines";
 import type { CatchUpWriter } from "./notes/catchup";
 import type { AskWriter } from "./notes/ask";
+import type { ExplainWriter } from "./notes/explain";
 import type { ReviewPacks } from "./packs";
 import type { Billing } from "./billing";
 import type { Mailer } from "./mail";
@@ -27,10 +28,11 @@ import type { LinkDownloader } from "./links/ytdlp";
 import { fileKey, linkKey } from "./dedupe";
 
 export interface Jobs { enqueue(lectureId: string): void; cancel(lectureId: string): void }
-/* links: yt-dlp, or null when it is not on this machine (link lectures are then refused). */
+/* links: yt-dlp, or null when it is not on this machine (link lectures are then refused). explain: writes a point's
+   Chinese explanation again after the student changed its text (notes/explain.ts). */
 export interface Deps {
-  config: Config; store: Store; files: FileStore; jobs: Jobs; media: Media; live: LiveJobs; catchUp: CatchUpWriter; ask: AskWriter; packs: ReviewPacks;
-  billing: Billing; mailer: Mailer; links: LinkDownloader | null;
+  config: Config; store: Store; files: FileStore; jobs: Jobs; media: Media; live: LiveJobs; catchUp: CatchUpWriter; ask: AskWriter; explain: ExplainWriter;
+  packs: ReviewPacks; billing: Billing; mailer: Mailer; links: LinkDownloader | null;
 }
 export type AppEnv = { Variables: { user: UserRow } };
 
@@ -141,7 +143,7 @@ export function privateRoutes(deps: Deps) {
   r.post("/lectures/:id/recording", async c => {
     const user = c.get("user"), id = c.req.param("id"), l0 = mine(user.id, id);
     const packDone = (l: LectureRow) => l.source === "slides" && (l.status === "ready" || l.status === "failed");
-    if (l0.source === "slides" && l0.status === "processing") fail(409, "Hal is still reading the slides. Add the recording when the study pack is ready.");
+    if (l0.source === "slides" && l0.status === "processing") fail(409, "Halfold is still reading the slides. Add the recording when the study pack is ready.");
     if (l0.status !== "recording" && !packDone(l0)) fail(409, "This lecture already has a recording.");
     if (isLive(l0)) fail(409, "This lecture is being recorded in Halfold. End the recording to get the notes.");
     const got = await receiveFile(c.req.raw, files, "file", config.maxUploadBytes);
@@ -186,7 +188,7 @@ export function privateRoutes(deps: Deps) {
   r.post("/lectures/:id/slides", async c => {
     const user = c.get("user"), id = c.req.param("id");
     const check = (l: LectureRow) => {
-      if (l.status === "processing") fail(409, l.refile ? "Hal is already putting the notes under slides for this lecture." : "Halfold is writing the notes for this lecture. Add the slides when the notes are ready.");
+      if (l.status === "processing") fail(409, l.refile ? "Halfold is already putting the notes under slides for this lecture." : "Halfold is writing the notes for this lecture. Add the slides when the notes are ready.");
       if (l.status === "ready" && store.detail(l.id)?.slides.length) fail(409, "This lecture already has slides.");
     };
     mine(user.id, id);
@@ -275,7 +277,7 @@ export function privateRoutes(deps: Deps) {
       const u = (e as { usage?: Parameters<typeof log>[0]; startedAt?: Date }).usage;
       if (u) log(u, (e as { startedAt?: Date }).startedAt || new Date(), false);
       console.warn(`[catch-up] ${id}: ${(e as Error).message}`);
-      fail(502, "Hal could not sum up the last few minutes just now. Try again in a moment.");
+      fail(502, "Halfold could not sum up the last few minutes just now. Try again in a moment.");
     }
   });
 

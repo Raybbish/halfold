@@ -301,8 +301,8 @@
 | 接口 | 行为 |
 |---|---|
 | `PATCH /lectures/:id` `{title}` / `{course}` | 两种都支持（API-CHANGES 第 1 节），一起给也行。标题 1 到 200 字。`course` 必须是自己的课程，否则 404。id、分享链接、进度、录音都不变；`upcoming` 的课程编号跟着变（`GET /home` 通过课堂查课程编号） |
-| `PATCH /lectures/:id/points` `{section, index, text}` | 只改文字；时间、页码、`off`、中文解释都不动（前端改完也是只换文字） |
-| `POST /lectures/:id/points` `{section, text}` | 加在这一节最后，回 `{t: null, text, mine: true, off: false, slide: null}` |
+| `PATCH /lectures/:id/points` `{section, index, text}` | 只改文字；时间、页码、`off` 都不动。2026-11-29 起也收 `star`、`tr`、`expect`、`id`，回这条要点，改了文字会重写中文解释：见 API-CHANGES 第 17 节和 `src/editing.ts` |
+| `POST /lectures/:id/points` `{section, text}` | 加在这一节最后，回 `{t: null, text, mine: true, off: false, slide: null, id}`；带 `index` 时插在那里（API-CHANGES 第 17 节） |
 | `DELETE /lectures/:id/points` `{section, index}` | 删掉。一节删空了也留着（`points: []`），后面几节的序号不变；前端删完也是这样 |
 | 编辑笔记共同的 | 要点按“第几节第几个”定位（INTEGRATION 第 2 节），所以顺序不能变：新加的放在最后，空的节保留。找不到回 404“This note is no longer there. Open the lecture again...”。文字 1 到 2000 字（前端限 600）。笔记没写好回 409；补传课件处理中回 409“Sid is putting the notes under the slides. Try again in a minute.”，这样处理完写回的笔记不会盖掉刚改的 |
 | `PUT /lectures/:id/progress` `{known, quizScore}` | 存下来，`GET /lectures/:id` 的 `detail.progress.known` 就是它（去重、排序）。`quizScore` 为 `null`（这次没做完测验）时保留上一次的分数。分数目前只存不用（`week` 没做） |

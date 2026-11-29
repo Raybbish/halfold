@@ -304,7 +304,7 @@ export const ZH: Record<string, string> = {
   "Add a recording of the class to the same pack later and what was said out loud is added to it.": "之後把這堂課的錄音加進同一份學習包，老師口頭說的內容就會補上。",
   /* the server's sentences about study packs (server/src/routes.ts) */
   "Add the slide deck first. A study pack is made from the slides.": "請先加入簡報。學習包是用簡報做的。",
-  "Hal is still reading the slides. Add the recording when the study pack is ready.": "Hal 還在讀簡報。學習包做好後再加入錄音。",
+  "Halfold is still reading the slides. Add the recording when the study pack is ready.": "Halfold 還在讀簡報。學習包做好後再加入錄音。",
   /* Marks made in class, Ask, and Review across lectures (added 2026-11-24, from the designer's halfold.html). */
   "Mark this moment": "標記這一刻", "Important": "重點", "Lost me": "沒聽懂",
   "Marked as important.": "已標記為重點。", "Marked. The notes will point back to this moment.": "已標記，筆記會帶你回到這一刻。",
@@ -362,7 +362,7 @@ export const ZH: Record<string, string> = {
 
 export const SERVER: Record<string, string> = {
   /* Ask and Review (server/src/study.ts) */
-  "Hal could not answer that just now. Try again in a moment.": "Hal 暫時答不了這個問題，請稍後再試。",
+  "Halfold could not answer that just now. Try again in a moment.": "Halfold 暫時答不了這個問題，請稍後再試。",
   "Ask about this lecture once its notes are ready.": "筆記整理好之後，才可以就這堂課提問。",
   "This lecture has nothing to ask about yet.": "這堂課還沒有可以提問的內容。",
   "Write a question first.": "請先寫下問題。", "A question can be at most 300 characters.": "問題最多 300 個字。",

@@ -41,6 +41,7 @@ export interface Home {
   today?: string;
   reviewCount?: number;      // flashcards not marked as known yet, in all the student's lectures (Review in the sidebar)
   schoolGuess?: SchoolGuess;   // the school the email address points to, while the student has not saved one
+  features?: string[];       // "notes2": the server takes the 2026-11-26 note edits (API-CHANGES.md 17)
 }
 
 /* The student's profile and the two consents (handoff of 2026-11-23, item 4; the designers' draft of 2026-11-24; API-CHANGES.md
@@ -73,15 +74,22 @@ export interface Point {
   off?: boolean;             // said in class but not on the slides
   slide?: number | null;
   mine?: boolean;
+  /* The 2026-11-26 round (API-CHANGES.md 17), used when GET /home lists "notes2" in features. star: the student's own
+     highlight, private (never on the shared page). edited: a point Halfold wrote whose text the student changed; orig is
+     the text Halfold wrote. id: stable within its lecture; edits may name the point by it. */
+  star?: boolean;
+  edited?: boolean;
+  orig?: string;
+  id?: string;
 }
 export interface Section { title: string; slides?: string; start: number; end: number; points: Point[] }
 export interface Slide { n: number; title: string; image?: string | null }
 export interface Line { t: number; text: string }
-export interface Flashcard { q: string; a: string }
+export interface Flashcard { q: string; a: string; t?: number | null }   // t: the moment of the lecture the card is about
 export interface QuizQuestion { q: string; opts: string[]; a: number; why?: string; t?: number | null }
-/* A moment the student marked while recording: "important", or "lost" (they did not follow). */
-export type MarkKind = "important" | "lost";
-export interface Mark { t: number; kind: MarkKind }
+/* A moment the student marked while recording: "important", "lost" (they did not follow), or "note": words they typed, in text. */
+export type MarkKind = "important" | "lost" | "note";
+export interface Mark { t: number; kind: MarkKind; text?: string }
 export interface Detail {
   /* "slides": a study pack written from the slide deck alone. No transcript, alerts or times: each point has t null and
      the slide it explains, and nothing is "off". */

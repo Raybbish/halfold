@@ -74,18 +74,18 @@ const LEC = id => ({ id, course: 'c1', title: id === 'l1' ? 'Week 9' : id === 'l
     check('nothing at all: "Nothing in this lecture matches that. Try other words."', (await page.innerText('.card.answer')).includes('Nothing in this lecture matches that. Try other words.'));
     await ctx.close(); }
 
-  { const be = { log: [], asked: [], reply: { status: 502, body: { message: 'Hal could not answer that just now. Try again in a moment.' } } }; const { ctx, page } = await open(be);
+  { const be = { log: [], asked: [], reply: { status: 502, body: { message: 'Halfold could not answer that just now. Try again in a moment.' } } }; const { ctx, page } = await open(be);
     await openAsk(page); await ask(page, 'What is opportunity cost?'); await page.waitForSelector('.askbox ~ .err');
     const e1 = await page.innerText('.err');
-    check('the server could not answer (502): its sentence, as it is', e1 === 'Hal could not answer that just now. Try again in a moment.' && await page.locator('.card.answer').count() === 0, e1);
+    check('the server could not answer (502): its sentence, as it is', e1 === 'Halfold could not answer that just now. Try again in a moment.' && await page.locator('.card.answer').count() === 0, e1);
     be.reply = 'abort'; await ask(page, 'Again?'); await page.waitForTimeout(500);
     const e2 = await page.innerText('.err');
     check('a dropped connection: a sentence of ours first', e2.startsWith('That question could not be answered right now.'), e2);
-    await page.evaluate(() => window.__sidenote.setLang('zh-Hant')); be.reply = { status: 502, body: { message: 'Hal could not answer that just now. Try again in a moment.' } };
+    await page.evaluate(() => window.__sidenote.setLang('zh-Hant')); be.reply = { status: 502, body: { message: 'Halfold could not answer that just now. Try again in a moment.' } };
     await openAsk(page).catch(() => {}); await page.click('.tabs [role=tab]:text-is("提問")').catch(() => {}); await page.waitForSelector('.askbox');
     await ask(page, '期中考考什麼？'); await page.waitForTimeout(400);
     const e3 = await page.innerText('.err').catch(() => '');
-    check('in Chinese, the server\'s sentence in Chinese', e3 === 'Hal 暫時答不了這個問題，請稍後再試。', e3);
+    check('in Chinese, the server\'s sentence in Chinese', e3 === 'Halfold 暫時答不了這個問題，請稍後再試。', e3);
     await ctx.close(); }
 
   { const be = { log: [], asked: [], delay: 800 }; const { ctx, page } = await open(be);

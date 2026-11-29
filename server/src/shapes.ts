@@ -40,30 +40,34 @@ export const HomeSchema: z.ZodType<Home> = z.strictObject({
   user: UserSchema, courses: z.array(CourseSchema), lectures: z.array(LectureSchema), upcoming: z.array(UpcomingSchema),
   week: WeekSchema.optional(), settings: SettingsSchema.optional(), usage: UsageSchema.optional(), today: ymd.optional(),
   reviewCount: z.number().int().nonnegative().optional(),
-  schoolGuess: SchoolGuessSchema.optional()
+  schoolGuess: SchoolGuessSchema.optional(), features: z.array(z.string().min(1)).optional()
 });
 
 export const AudioSchema: z.ZodType<Audio> = z.strictObject({ url: z.string().nullable().optional(), keptUntil: ymd.optional(), expired: z.boolean().optional() });
 export const AlertSchema: z.ZodType<Alert> = z.strictObject({ t: seconds, kind: z.string().min(1), text: z.string().min(1) });
 export const PointSchema: z.ZodType<Point> = z.strictObject({
   t: seconds.nullable(), text: z.string().min(1), zhHant: z.string().optional(), zhHans: z.string().optional(), zh: z.string().optional(),
-  off: z.boolean().optional(), slide: z.number().int().positive().nullable().optional(), mine: z.boolean().optional()
-});
+  off: z.boolean().optional(), slide: z.number().int().positive().nullable().optional(), mine: z.boolean().optional(),
+  /* API-CHANGES.md 17: a star is only ever true (taken away, it is left out); orig is there exactly when edited is. */
+  star: z.literal(true).optional(), edited: z.literal(true).optional(), orig: z.string().min(1).optional(), id: id.optional()
+}).refine(p => !!p.edited === (p.orig !== undefined), "a point is edited exactly when it keeps the text Halfold wrote (orig)");
 /* A section can lose all its points when the student deletes them (phase 3); it stays, so the places of the other
    sections do not move (the edit endpoints find a point by its section and place). New notes never have one. */
 export const SectionSchema: z.ZodType<Section> = z.strictObject({ title: z.string().min(1), slides: z.string().optional(), start: seconds, end: seconds, points: z.array(PointSchema) });
 export const SlideSchema: z.ZodType<Slide> = z.strictObject({ n: z.number().int().positive(), title: z.string(), image: z.string().nullable().optional() });
 export const LineSchema: z.ZodType<Line> = z.strictObject({ t: seconds, text: z.string().min(1) });
-export const FlashcardSchema: z.ZodType<Flashcard> = z.strictObject({ q: z.string().min(1), a: z.string().min(1) });
+export const FlashcardSchema: z.ZodType<Flashcard> = z.strictObject({ q: z.string().min(1), a: z.string().min(1), t: seconds.nullable().optional() });
 const quizFields = {
   q: z.string().min(1), opts: z.array(z.string().min(1)).min(2), a: z.number().int().nonnegative(), why: z.string().optional(), t: seconds.nullable().optional()
 };
-export const MarkSchema: z.ZodType<Mark> = z.strictObject({ t: seconds, kind: z.enum(["important", "lost"]) });
+export const MarkSchema: z.ZodType<Mark> = z.strictObject({ t: seconds, kind: z.enum(["important", "lost", "note"]), text: z.string().min(1).optional() })
+  .refine(m => (m.kind === "note") === (m.text !== undefined), "a mark has text exactly when it is a note typed in class");
 const answerIsAnOption = (q: { a: number; opts: string[] }) => q.a < q.opts.length;
 export const QuizSchema: z.ZodType<QuizQuestion> = z.strictObject(quizFields).refine(answerIsAnOption, "the answer index is not one of the options");
 export const DetailSchema: z.ZodType<Detail> = z.strictObject({
   kind: z.literal("slides").optional(),
-  summary: z.array(z.string().min(1)).min(1).max(5).optional(), marks: z.array(MarkSchema).optional(),
+  /* The model writes at most 5 lines (normalize.ts); the student may write up to 10 (PATCH /lectures/:id). */
+  summary: z.array(z.string().min(1)).min(1).max(10).optional(), marks: z.array(MarkSchema).optional(),
   audio: AudioSchema.nullable().optional(), progress: z.strictObject({ known: z.array(z.number().int().nonnegative()) }).optional(),
   alerts: z.array(AlertSchema), sections: z.array(SectionSchema).min(1), slides: z.array(SlideSchema), transcript: z.array(LineSchema),
   flashcards: z.array(FlashcardSchema), quiz: z.array(QuizSchema)

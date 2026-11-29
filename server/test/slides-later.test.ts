@@ -26,7 +26,7 @@ test("slides after the notes: processing before the reply, then every point unde
   assert.equal(during.lecture.status, "processing"); assert.deepEqual(during.detail!.sections, before.sections);
   /* Edits and more slides wait until it is done. */
   const edit = await s.call("PATCH", `/lectures/${id}/points`, { token, json: { section: 0, index: 0, text: "x" } });
-  assert.equal(edit.status, 409); assert.equal(ErrorReplySchema.parse(edit.body).message, "Hal is putting the notes under the slides. Try again in a minute.");
+  assert.equal(edit.status, 409); assert.equal(ErrorReplySchema.parse(edit.body).message, "Halfold is putting the notes under the slides. Try again in a minute.");
   assert.equal((await s.call("POST", `/lectures/${id}/slides`, { token, body: pdf() })).status, 409);
   release();
   await s.pipeline.idle();
@@ -41,12 +41,12 @@ test("slides after the notes: processing before the reply, then every point unde
     ["Admin", "Slide 1", [["The midterm is on 26 November.", 1, false], ["My own note.", null, false]]],
     ["Opportunity cost", "Slide 2", [["Edited: the next best alternative.", 2, true]]]
   ]);
-  assert.deepEqual(d.sections[0].points[1], { t: null, text: "My own note.", mine: true, off: false, slide: null });
+  assert.deepEqual(d.sections[0].points[1], { t: null, text: "My own note.", mine: true, off: false, slide: null, id: before.sections[0].points[1].id });
   assert.equal(d.sections[0].points[0].zhHant, before.sections[0].points[0].zhHant);
   assert.deepEqual([d.transcript, d.flashcards, d.quiz, d.alerts], [before.transcript, before.flashcards, before.quiz, before.alerts]);
   /* Not transcribed or written again; the call is in the cost log. */
   assert.equal(s.stt.calls, 1); assert.equal(s.notes.calls.length, 1); assert.equal(s.notes.slideCalls.length, 1);
-  assert.deepEqual(s.store.costs().filter(c => c.lecture_id === id).map(c => c.stage), ["stt", "notes", "slides"]);
+  assert.deepEqual(s.store.costs().filter(c => c.lecture_id === id).map(c => c.stage), ["stt", "notes", "explain", "slides"]);   // explain: the edit above
   /* Slides are there now: the front end no longer offers to add them, and the backend refuses. */
   const twice = await s.call("POST", `/lectures/${id}/slides`, { token, body: pdf() });
   assert.equal(twice.status, 409); assert.equal(twice.body.message, "This lecture already has slides.");
