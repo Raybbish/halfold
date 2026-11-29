@@ -448,4 +448,6 @@ export const ZHN: Record<string, readonly [string, string]> = {
   "Your browser will ask to use the microphone. On a laptop, recording continues while you use other tabs. On a phone, keep this page open and the screen on.": ["浏览器会请求使用麦克风。在笔记本电脑上，切到其他标签页也会继续录音。在手机上，请保持这个页面打开、屏幕常亮。", "瀏覽器會要求使用麥克風。在手提電腦上，切到其他分頁也會繼續錄音。在手機上，請保持這個頁面開著、螢幕常亮。"],
   "English mixed with Mandarin": ["英语夹普通话", "英語夾普通話"],
   "English mixed with Cantonese": ["英语夹粤语", "英語夾廣東話"],
+  "When you add the slide deck, what the lecturer said that is not on the slides is labelled Said in class, not on the slides.": ["加上课件后，老师讲了、课件上没有的内容会标着“老师在课上补充”。", "加上簡報後，老師講了、簡報上沒有的內容會標著「老師在課上補充」。"],
+  "Your code from the email is still good.": ["邮件里的验证码仍然有效。", "電郵裡的驗證碼仍然有效。"],
 };
