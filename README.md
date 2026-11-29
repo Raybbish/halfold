@@ -22,14 +22,14 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/landing.png" alt="The Halfold landing page" width="900">
+  <img src="docs/images/landing.jpg" alt="The Halfold landing page" width="900">
 </p>
 
 ## What it does
 
 Halfold runs in the browser on a laptop or a phone, with nothing to install. A student records the class (or uploads it), adds the slide deck if they have it, and gets back:
 
-- **Notes that stick to the slides.** Every point is filed under the slide it explains. What the lecturer said that is not on the slides is tagged *Not on slides*, so the other half is easy to find.
+- **Notes that stick to the slides.** Every point is filed under the slide it explains. What the lecturer said that is not on the slides is labelled *Said in class, not on the slides*, so the other half is easy to find.
 - **A source for every point.** Tap a timestamp to read the lecturer's exact words in the transcript, or play the recording from that moment.
 - **Exam radar.** Midterms, deadlines and "this will be on the exam" hints are picked up in class, counted down on the home page and can go straight into a calendar.
 - **Flashcards and a quiz** written from that lecture, not a generic textbook. Wrong answers link back to the moment it was taught. *Review* goes over the cards you don't know yet from all your lectures.
@@ -41,7 +41,7 @@ Halfold runs in the browser on a laptop or a phone, with nothing to install. A s
 While the class is running there is a live transcript, *Catch me up* (a summary of the last five minutes for when you zoned out) and one-tap marks for *Important* and *Lost me*. Notes can be edited, searched, and exported to Markdown, Anki or print.
 
 <p align="center">
-  <img src="docs/images/lecture.png" alt="A lecture's notes filed under its slides, with a Not on slides note and Chinese explanations" width="900">
+  <img src="docs/images/lecture.png" alt="A lecture's notes filed under its slides, with a note said in class but not on the slides, and Chinese explanations" width="900">
 </p>
 
 ## Three ways to get a lecture in
@@ -55,7 +55,7 @@ While the class is running there is a live transcript, *Catch me up* (a summary 
 No recording at all? Add the slide deck on its own and get a **study pack**: explanations, key points, flashcards and a quiz for each part of the deck. A recording can be added to it later.
 
 <p align="center">
-  <img src="docs/images/phone-home.png" alt="Home on a phone: one tap to record" width="260">
+  <img src="docs/images/phone-home.png" alt="My lectures on a phone: Record now and New lecture at the top" width="260">
   &nbsp;
   <img src="docs/images/phone-slides.png" alt="Notes under each slide on a phone" width="260">
   &nbsp;

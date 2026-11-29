@@ -8,6 +8,8 @@
 
 **第一批（改名 Halfnote）之后**，前端不再以 `reference/sidenote.html` 为准，而是照设计师的新版 `reference/halfnote.html` 加上我们自己的功能，设计和计划见 `docs/superpowers/`。下面的“验收结果”是迁移当时对原文件的验收，留作记录。
 
+**Studio 版（2026-11-29 移植）**：外观换成设计师 2026-11-25 的 Studio 设计（顶部导航、页脚、新的首页和各页版式，样式表是他的 `head.html`），logo 仍是我们的便利贴 Hal。哪些地方有意没照搬、为什么，见 [DIFFERENCES.md](../DIFFERENCES.md) 第 5 部分。
+
 ## 验收结果
 
 对构建产物 `dist` 跑，2026-11-11，macOS，Playwright 1.65 自带的 Chromium：
@@ -193,14 +195,15 @@ src/
   lib/                helpers、store（localStorage）、idb（IndexedDB）、bus（bump/refresh）
   api/                http、api（示例和真实两个分支）、mock（示例数据）
   state/              app（S、state、R、cur、auth、nf）、router（route）、overlay（弹窗状态、busy、act、toast）
-  i18n/               zh（ZH、ZHR，原样搬）、index（LANG、trs、t、setLang）、zhScript（繁简）
+  i18n/               zh（ZH、ZHR，原样搬）、zhNew（设计师 Studio 版的中文，先查）、index（LANG、trs、t、loc、setLang）、dates（日期和时长按界面语言显示）、zhScript（繁简）
   features/
     player/           player.ts（pl 和全部 pl* 函数）、PlayerBar.tsx（播放条）
     recording/        recorder、outbox、orphan、tabAudio、finish
     export.ts         Markdown、Anki、逐字稿、打印、日历
-  ui/                 icons（图标和 Sid）、Overlay（画弹窗）、Shell（外壳、骨架屏、语言按钮）、useStore、css、form
-  pages/              Landing SignIn Home Course ReviewPack Settings Lecture Shared NewLecture Live；courseActions（改课程、删课程）
-    lecture/          Notes Slides Transcript Cards Quiz 五个标签页，parts（要点、时间轴、工具栏）、actions（按钮动作，包括移动课堂）
+  ui/                 icons（logo：便利贴 Hal 加 halfold）、Overlay（画弹窗）、Shell（顶栏、页脚、骨架屏、语言按钮）、useStore、form
+  pages/              Landing SignIn Home（含 #/courses）Course ReviewPack Review Settings Help Privacy Profile Lecture Shared NewLecture Live；courseActions（改课程、删课程）、radar（手动加考试日期）
+    lecture/          Notes Slides Transcript Cards Quiz Ask 六个标签页，parts（一条笔记、时间轴、工具栏）、actions（按钮动作，包括移动课堂）
+  assets/             hero.webp（首页插画，构建后在 dist/assets/）
 tests/                检查脚本、harness、对比脚本；original/ 是没改过的原脚本
 reference/            冻结的 sidenote.html 和 INTEGRATION.md
 ```
@@ -214,7 +217,7 @@ reference/            冻结的 sidenote.html 和 INTEGRATION.md
 - `bump()`：等同原来的 `render()`。React 通过 `useSyncExternalStore` 订阅，并在 `bump()` 返回前画完（`flushSync`），所以紧接着读页面的代码（`jump()` 里的 `scrollIntoView`、`setTab()` 里的 `#tabtop`）照常工作。页面每次都换成新元素，和原来 `innerHTML` 整页替换一样：下一张闪卡出现时不带翻转动画，跳转时时间轴指针不滑动，页面里的键盘焦点会丢（闪卡和测验的快捷键靠这一点），表单显示的是 `auth`、`nf`、`state` 里存的内容。
 - `refresh()`：原来只改局部、不调 `render()` 的地方用它（课堂搜索、逐字稿搜索、实时字幕）。React 原地更新，搜索框不会丢焦点。
 
-不经过 React 的部分和原来一样直接改 DOM：播放进度（`plTick` 改 `#pCur`、`#pBar`、时间轴指针和逐字稿高亮）、播放按钮图标（`plPaint`）、录音计时 `.clk` 和音量条 `#lvl`、闪卡翻面。音频对象 `pl.a` 留在模块里，切标签页不受影响，换路由时才 `plStop()`。
+不经过 React 的部分和原来一样直接改 DOM：播放进度（`plTick` 改 `#pCur`、`#pBar`、时间轴指针和逐字稿高亮）、播放按钮图标（`plPaint`）、录音计时 `.clk`（录音页的大钟写成 `00:00`）和音量条 `#lvl`。Studio 版起闪卡不再 3D 翻面，点一下就 `bump()` 换一面。音频对象 `pl.a` 留在模块里，切标签页不受影响，换路由时才 `plStop()`。
 
 弹窗在另一个通道（`state/overlay.ts`），开关弹窗只重画 `#overlay`，和原来一样不动页面。
 

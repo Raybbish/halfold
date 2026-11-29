@@ -466,7 +466,7 @@ iframe.pdf{width:100%;height:72vh;border:1px solid var(--rule);border-radius:5px
 .nocourse{font-weight:400}
 .live-top.paused .bigtime{color:var(--muted)}
 /* The sample build's label stays clear of the player bar. */
-body:has(.player) .mock-pill{bottom:auto;top:78px}
+body:has(.player) .mock-pill{bottom:92px}
 
 @media(max-width:760px){
   .wrap,.hd>div,.ft>div{width:calc(100% - 32px)}
@@ -530,6 +530,7 @@ body:has(.player) .mock-pill{bottom:auto;top:78px}
   .player .fwd{grid-area:fwd}
   .player .rate{grid-area:rate}
   .player .pb{height:40px;min-width:46px}
+  body:has(.player) .mock-pill{bottom:122px}
   .seg2 button{padding:6px 14px}
 }
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}.btn,.item,.optrow,.opt{transition:none}.pill-rec i,.bar.ind b,.sk{animation:none}}
