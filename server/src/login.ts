@@ -10,9 +10,9 @@ import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import { Hono } from "hono";
 import type { SessionReply } from "../../src/types";
 import type { UserRow } from "./db";
-import { fail, jsonBody } from "./http/errors";
+import { fail, HttpError, jsonBody } from "./http/errors";
 import { codeMail } from "./mail";
-import { findPromo, usePromo } from "./promo";
+import { findPromo, normPromo, usePromo } from "./promo";
 import { str, type AppEnv, type Deps } from "./routes";
 
 const MAX_TRIES = 5;                  // wrong codes before the code stops working
@@ -85,12 +85,14 @@ export function loginRoutes(deps: Deps) {
         user = store.user(owner.id)!;
       } else {
         /* Not an invite code: a student's promo code or a campaign code also lets a new address in, as a new account of
-           its own (one code, many accounts). The account and the code's time are made together or not at all. */
+           its own (one code, many accounts). The account and the code's time are made together or not at all. A code
+           that cannot be used after all (used up meanwhile) is the same 403; any other fault is a 500, logged. */
         const invalid = (): never => fail(403, "That invite code is not valid.");
         if (!findPromo(store, config.plans, invite, new Date(), config.timezone)) invalid();
         let made: UserRow;
         try { made = store.atomic(() => { const u = store.createEmailUser(email, name); usePromo(store, config.plans, u.id, invite, new Date(), config.timezone); return u; }); }
-        catch { return invalid(); }
+        catch (e) { if (e instanceof HttpError) return invalid(); throw e; }
+        console.log(`[billing] new account ${made.id} made with promo code ${normPromo(invite)}`);
         user = made;
       }
     }

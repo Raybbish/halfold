@@ -163,12 +163,18 @@ const joinWith = async (s: TestServer, email: string, inviteCode: string) => {
 
 test("sign-in: a new email with a student's promo code as the invite code signs up and gets the 3 hours", async t => {
   const s = setup({ realPlans: true }); t.after(() => s.close());
+  const lines: string[] = [];
+  t.mock.method(console, "log", (...a: unknown[]) => { lines.push(a.join(" ")); });
   const owner = s.store.userByCode("CODE-A")!;
   s.store.setBillingState(owner.id, { referral_code: "JASP27" });
   const r = await joinWith(s, "new@example.edu", " jasp27 ");
   assert.equal(r.status, 200, r.text);
   const token = SessionReplySchema.parse(r.body).token;
   const me = s.store.userByEmail("new@example.edu")!;
+  /* Ids and the code only: no email address in the log. */
+  assert.deepEqual(lines.filter(l => l.startsWith("[billing]")), [
+    `[billing] promo code JASP27 used by student ${me.id} (referral of ${owner.id}): 3 hours added`,
+    `[billing] new account ${me.id} made with promo code JASP27`]);
   assert.ok(me.signed_up_at && me.invite_code.startsWith("promo-"));
   assert.equal(s.store.bonusTotal(me.id), 10800);
   assert.equal(s.store.billingState(me.id).referred_by, owner.id);
@@ -186,6 +192,18 @@ test("sign-in: one promo code signs up many addresses; an invite code still bind
   assert.equal((await joinWith(s, "d@example.edu", "CODE-A")).status, 200);
   assert.equal((await joinWith(s, "e@example.edu", "CODE-A")).status, 403);
   assert.equal(s.store.bonusTotal(s.store.userByCode("CODE-A")!.id), 0);
+});
+
+test("sign-in with a promo code: a fault that is not about the code is a 500 and is logged, not \"That invite code is not valid.\"", async t => {
+  const s = setup({ realPlans: true }); t.after(() => s.close());
+  s.store.db.prepare("INSERT INTO promo_codes (code, seconds, until, max_uses, uses, created_at) VALUES ('WELCOME', 7200, NULL, NULL, 0, ?)").run(new Date().toISOString());
+  const logged = t.mock.method(console, "error", () => {});
+  t.mock.method(s.store, "createEmailUser", () => { throw new Error("database is locked"); });
+  const r = await joinWith(s, "x@example.edu", "WELCOME");
+  assert.equal(r.status, 500, r.text);
+  assert.equal(logged.mock.callCount(), 1);
+  assert.match(String(logged.mock.calls[0].arguments.at(-1)), /database is locked/);
+  assert.equal(s.store.db.prepare("SELECT uses FROM promo_codes").get()!.uses, 0);
 });
 
 test("sign-in: an unknown or used-up promo code is 403 as before; signing up with a code means POST /billing/promo is 409 after", async t => {

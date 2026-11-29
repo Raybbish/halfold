@@ -23,9 +23,10 @@
    waits for it (still "processing") instead of transcribing too, and runs again when that one ends: then it copies the
    result, or, if that lecture failed or was deleted, does the work itself.
 
-   A reused lecture logs no transcription or notes cost, and counts against the month's lectures as any other
-   (startProcessing): the quota rules are not decided yet. Each lecture with notes gets a row in class_recordings
-   (db.ts), kept after it is deleted, for the recordings per class and the merge rate (npm run costs). */
+   A reused lecture logs no transcription or notes cost, but uses recording time like any other lecture (billing.ts
+   counted: its own length, in the week its file arrived or its link was pasted): a student pays for what they recorded,
+   not for what it cost Halfold. Each lecture with notes gets a row in class_recordings (db.ts), kept after it is
+   deleted, for the recordings per class and the merge rate (npm run costs). */
 import type { ClassRecordingRow, LectureRow } from "./db";
 
 /* Lengths of the same recording read by ffprobe agree to well under a second, even from two downloads. */

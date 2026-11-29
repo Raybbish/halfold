@@ -265,6 +265,24 @@ test("paid time while recording: a warning and an alert at the 15 hours a week, 
     ["Your balance has run out. Halfold still records this lecture to the end and writes its notes; the rest comes off next week's free time. Add money to your balance before your next lecture."]);
 });
 
+test("the weekly hours while recording a course for the class: told as such to a student on the free plan, and not that it is paid for", async t => {
+  const s = live(setup({ plans: p => {
+    p.paid.weeklyHours = 10 / 60;
+    const d = new Date().toISOString().slice(0, 10), later = (n: number) => new Date(Date.parse(d) + n * 86400_000).toISOString().slice(0, 10);
+    p.term.ends = [later(60), later(200)];
+  } })); t.after(() => s.close());
+  const token = await s.signIn(), id = await liveLecture(s, token), courseId = s.store.lecture(id)!.course_id;
+  for (let i = 1; i <= s.config.plans.classReaders; i++) s.billing.readerCame(courseId, s.store.addInviteCode("R" + i, "Reader").id);
+  assert.equal(s.billing.classFree(courseId).free, true);
+  await send(s, token, id, 0, fakeChunk(360));
+  assert.deepEqual((await send(s, token, id, 1, fakeChunk(240))).body.alerts.map((a: { text: string }) => a.text),
+    ["You have recorded the 0.17 hours a week Halfold allows, courses you record for your class included. Halfold still records this lecture to the end and writes its notes, free like the rest of this course; new lectures can start again on Monday."]);
+  /* A new lecture in that course is refused with the same words. */
+  const r = await s.call("POST", "/lectures", { token, json: { courseId, title: "Next", language: "en", source: "record" } });
+  assert.equal(r.status, 429); assert.equal(ErrorReplySchema.parse(r.body).reason, "weekly_cap");
+  assert.match(ErrorReplySchema.parse(r.body).message, /^You have recorded the 0\.17 hours a week Halfold allows, courses you record for your class included\. Recording is back on Monday /);
+});
+
 test("chunks: bad requests, someone else's lecture, an upload lecture, a piece too big, a recording too big", async t => {
   const s = live(setup({ env: { MAX_CHUNK_MB: "0.001", MAX_UPLOAD_MB: "0.0001" } })); t.after(() => s.close());
   const token = await s.signIn(), id = await liveLecture(s, token);

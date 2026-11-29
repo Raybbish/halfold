@@ -84,11 +84,16 @@ test("promo: campaign codes count their uses, stop at max and after until", asyn
 
 test("referral: the owner gets 1 hour when the new student's first lecture has its notes, once, and not for a slides-only pack", async t => {
   const s = setup({ realPlans: true }); t.after(() => s.close());
+  const lines: string[] = [];
+  t.mock.method(console, "log", (...a: unknown[]) => { lines.push(a.join(" ")); });
+  const said = () => lines.filter(l => l.startsWith("[billing]"));
   const jasp = student(s, "OLD-J", "j@example.edu", 100);
   const code = referralCode(s.store, jasp);
-  student(s, "NEW-1", "n1@example.edu"); const token = await s.signIn("NEW-1");
+  const newId = student(s, "NEW-1", "n1@example.edu"); const token = await s.signIn("NEW-1");
   assert.equal((await use(s, token, code)).status, 200);
   assert.equal(s.store.bonusTotal(jasp), 0);
+  assert.deepEqual(said(), [`[billing] promo code ${code} used by student ${newId} (referral of ${jasp}): 3 hours added`]);
+  lines.length = 0;
 
   /* A slides-only pack records nothing. */
   const courseId = (await s.call("POST", "/courses", { token, json: { code: "ECON 1001", name: "" } })).body.id;
@@ -99,11 +104,14 @@ test("referral: the owner gets 1 hour when the new student's first lecture has i
   assert.equal(s.store.bonusTotal(jasp), 0);
   assert.equal(s.store.billingState(uid(s, "NEW-1")).referral_rewarded, 0);
 
-  await readyLecture(s, token, { courseId });
+  assert.deepEqual(said(), []);
+  const first = await readyLecture(s, token, { courseId });
   assert.equal(s.store.bonusTotal(jasp), 3600);
   assert.equal(s.store.billingState(uid(s, "NEW-1")).referral_rewarded, 1);
+  assert.deepEqual(said(), [`[billing] referral: student ${jasp} got 1 hour for the first lecture with notes (${first}) of student ${newId}`]);
   await readyLecture(s, token, { courseId });
   assert.equal(s.store.bonusTotal(jasp), 3600);
+  assert.equal(said().length, 1, "once");
   assert.equal((await billing(s, await s.signIn("OLD-J"))).free.bonusSeconds, 3600);
 });
 

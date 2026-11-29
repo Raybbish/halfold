@@ -39,8 +39,9 @@ export function accountRoutes(deps: Deps) {
     return c.json<Plans>(billing.plans(user.id));
   });
 
-  /* {planId: "term"} -> {url}: Stripe Checkout, to pay once for the semester pass, and back to #/plan. url is null when
-     payments are not set up (the front end says so). Every other planId is not a plan (the old passes are gone). */
+  /* {planId: "term"} -> {url}: Stripe Checkout, to pay once for the semester pass, and back to the settings page
+     (billing.ts PAID_RETURN; #/plan once the front end has it). url is null when payments are not set up (the front end
+     says so). Every other planId is not a plan (the old passes are gone). */
   r.post("/checkout", async c => {
     const planId = str((await jsonBody(c)).planId);
     if (!planId) fail(400, "Choose a plan.");
@@ -59,8 +60,8 @@ export function accountRoutes(deps: Deps) {
     billing.setPayg(c.get("user").id, false);
     return c.body(null, 204);
   });
-  /* {amount}: whole currency units, plans.json payg.minTopUp to maxTopUp -> {url}: Stripe Checkout, and back to #/plan.
-     url is null when payments are not set up. The balance grows when Stripe says it is paid. */
+  /* {amount}: whole currency units, plans.json payg.minTopUp to maxTopUp -> {url}: Stripe Checkout, and back to the
+     settings page (PAID_RETURN). url is null when payments are not set up. The balance grows when Stripe says it is paid. */
   r.post("/billing/topup", async c => {
     const amount = (await jsonBody(c)).amount;
     return c.json<UrlReply>({ url: await billing.topUp(store.user(c.get("user").id)!, amount, webBase(c, deps)) });

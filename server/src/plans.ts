@@ -58,6 +58,8 @@ export function semesterOf(b: PriceBook, day: string): { start: string | null; e
 const SYMBOL: Record<string, string> = { HKD: "HK$", USD: "US$", CNY: "¥", SGD: "S$", TWD: "NT$", GBP: "£", EUR: "€" };
 /* What the front end puts before an amount ("HK$"); a currency without a symbol here is shown by its code. */
 export const symbol = (currency: string) => SYMBOL[currency.toUpperCase()] ?? currency.toUpperCase();
+/* "1.5 hours", "15 hours", "1 hour". */
+export const hoursText = (h: number) => { const n = +h.toFixed(2); return n === 1 ? "1 hour" : `${n} hours`; };
 export function money(currency: string, amount: number) {
   const c = currency.toUpperCase(), n = Number.isInteger(amount) ? String(amount) : amount.toFixed(2);
   return SYMBOL[c] ? SYMBOL[c] + n : `${n} ${c}`;

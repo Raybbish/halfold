@@ -223,6 +223,24 @@ test("a lecture in progress counts for the check: two live lectures at once cann
   assert.equal((await add(s, t2, c2, "upload")).status, 402);
 });
 
+test("an upload counts for the check from when its file arrives: two long uploads on the last minutes of free time, the second is refused", async t => {
+  const s = setup({ realPlans: true }); t.after(() => s.close());
+  const token = await s.signIn(), courseId = await course(s, token);
+  lasting(s, 4800);
+  await readyLecture(s, token, { courseId });
+  assert.equal((await billing(s, token)).free.leftSeconds, 600);
+  /* Both made while 10 minutes were left; each file is an hour long. The first arrives, and is not finished yet. */
+  lasting(s, 3600);
+  const first = (await add(s, token, courseId, "upload")).body.id as string, second = (await add(s, token, courseId, "upload")).body.id as string;
+  assert.equal((await s.call("POST", `/lectures/${first}/recording`, { token, body: fileForm(anotherRecording(), "a.mp3") })).status, 204);
+  assert.equal(s.store.lecture(first)!.client_duration, 3600, "the length read when the file arrived");
+  assert.equal((await billing(s, token)).free.leftSeconds, 0, "the upload in progress counts");
+  const r = await s.call("POST", `/lectures/${second}/recording`, { token, body: fileForm(anotherRecording(), "b.mp3") });
+  assert.equal(r.status, 402); assert.equal(isError(r).reason, "free_quota");
+  /* The same lecture's own file sent again is not counted twice against itself. */
+  assert.equal((await s.call("POST", `/lectures/${first}/recording`, { token, body: fileForm(anotherRecording(), "a2.mp3") })).status, 204);
+});
+
 test("a saved copy of shared notes and a slides-only study pack use no time; adding a recording to the pack does", async t => {
   const s = setup({ realPlans: true }); t.after(() => s.close());
   const ann = await s.signIn(), ben = await s.signIn("CODE-B");
@@ -392,13 +410,13 @@ const webhook = async (s: TestServer, type: string, object: unknown) => {
   return s.call("POST", "/stripe/webhook", { body: payload, headers: { "Content-Type": "application/json", "Stripe-Signature": signature } });
 };
 
-test("semester pass: POST /checkout term opens a Checkout for HK$398 until the semester's last day, and comes back to #/plan", async t => {
+test("semester pass: POST /checkout term opens a Checkout for HK$398 until the semester's last day, and comes back to #/settings", async t => {
   const s = withTerm(t), token = await s.signIn(), me = uid(s), last = s.config.plans.term.ends[0];
   const r = await buy(s, token);
   assert.equal(r.status, 200); assert.deepEqual(r.body, { url: "https://checkout.stripe.test/cs_test_1" });
   assert.deepEqual(s.payments.requests, [{
     productName: `Halfold semester pass, until ${shortDate(last, true)}`, currency: "hkd", amount: 39800,
-    successUrl: ORIGIN + "/#/plan", cancelUrl: ORIGIN + "/#/plan", userId: me, email: null,
+    successUrl: ORIGIN + "/#/settings", cancelUrl: ORIGIN + "/#/settings", userId: me, email: null,
     metadata: { user: me, kind: "term", until: last, amount: "39800" }
   }]);
   const row = s.store.checkout("cs_test_1")!;
@@ -525,6 +543,62 @@ test("semester pass: a full refund ends it now, a part refund does not, a lost d
   assert.equal(s.store.billingState(catId).term_until, full);
 });
 
+/* A term Checkout of the student's, paid (as the webhook would apply it), for the pass that ends on `day`. */
+async function paidTerm(s: TestServer, userId: string, cs: string, day: string) {
+  s.store.addCheckout({ id: cs, user_id: userId, card: "term", kind: "term", amount: 39800, plan: day });
+  await s.billing.applyCheckout({ id: cs, status: "complete", paymentStatus: "paid", paymentIntent: "pi_" + cs, metadata: {} });
+}
+
+test("semester pass: two term Checkouts paid, refund either one: the pass stays", async t => {
+  const s = withTerm(t), tz = s.config.timezone, [day, later] = s.config.plans.term.ends;
+  t.mock.method(console, "warn", () => {});
+  await s.signIn(); await s.signIn("CODE-B");
+  const ann = uid(s), ben = uid(s, "CODE-B");
+  /* The same last day paid twice (a slow payment method that arrived late, two tabs): refunding the second leaves the
+     pass the first still pays for; refunding the first, the pass the second pays for. */
+  await paidTerm(s, ann, "cs_A1", day); await paidTerm(s, ann, "cs_A2", day);
+  await s.billing.moneyBack("pi_cs_A2", 1, "refund");
+  assert.deepEqual([s.billing.planOf(ann), s.store.billingState(ann).term_until], ["term", termUntil(day, tz)]);
+  await paidTerm(s, ben, "cs_B1", day); await paidTerm(s, ben, "cs_B2", day);
+  await s.billing.moneyBack("pi_cs_B1", 1, "refund");
+  assert.deepEqual([s.billing.planOf(ben), s.store.billingState(ben).term_until, s.store.billingState(ben).term_checkout], ["term", termUntil(day, tz), "cs_B2"]);
+  /* Both refunded: nothing pays for it any more, and it ends now. */
+  await s.billing.moneyBack("pi_cs_A1", 1, "refund");
+  assert.equal(s.billing.planOf(ann), "free");
+  assert.ok(Date.parse(s.store.billingState(ann).term_until!) <= Date.now());
+
+  /* Two passes to different days: refunding the longer one leaves the shorter one, still paid for (a part refund is
+     goodwill and keeps it). The shorter one refunded too: the pass ends. */
+  const cat = (s.store.addInviteCode("CODE-C", "Cat"), await s.signIn("CODE-C"), uid(s, "CODE-C"));
+  await paidTerm(s, cat, "cs_C1", day); await paidTerm(s, cat, "cs_C2", later);
+  assert.equal(s.store.billingState(cat).term_until, termUntil(later, tz));
+  await s.billing.moneyBack("pi_cs_C1", 0.5, "refund");
+  await s.billing.moneyBack("pi_cs_C2", 1, "refund");
+  assert.deepEqual([s.billing.planOf(cat), s.store.billingState(cat).term_until, s.store.billingState(cat).term_checkout], ["term", termUntil(day, tz), "cs_C1"]);
+  await s.billing.moneyBack("pi_cs_C1", 1, "refund");
+  assert.equal(s.billing.planOf(cat), "free");
+});
+
+test("semester pass: a Stripe pass refunded while a longer manual pass runs: the manual pass stays", async t => {
+  const s = withTerm(t), tz = s.config.timezone, [day, later] = s.config.plans.term.ends;
+  t.mock.method(console, "warn", () => {});
+  await s.signIn(); await s.signIn("CODE-B");
+  const ann = uid(s), ben = uid(s, "CODE-B");
+  /* Given by hand (npm run plan -- give --term-until) after the Stripe pass: the hand-given one is the student's now. */
+  await paidTerm(s, ann, "cs_A", day);
+  s.billing.giveTerm(ann, later);
+  assert.deepEqual([s.store.billingState(ann).term_until, s.store.billingState(ann).term_checkout], [termUntil(later, tz), null]);
+  await s.billing.moneyBack("pi_cs_A", 1, "refund");
+  assert.deepEqual([s.billing.planOf(ann), s.store.billingState(ann).term_until], ["term", termUntil(later, tz)]);
+  /* Given by hand first, and a shorter Stripe pass paid while it runs (a Checkout opened before): refunding it leaves the
+     hand-given pass. */
+  s.billing.giveTerm(ben, later);
+  await paidTerm(s, ben, "cs_B", day);
+  assert.deepEqual([s.store.billingState(ben).term_until, s.store.billingState(ben).term_checkout], [termUntil(later, tz), null]);
+  await s.billing.moneyBack("pi_cs_B", 1, "refund");
+  assert.deepEqual([s.billing.planOf(ben), s.store.billingState(ben).term_until], ["term", termUntil(later, tz)]);
+});
+
 test("semester pass: when it ends the student is back on the free plan, or on pay as you go if that was on", async t => {
   const s = withTerm(t), ann = await s.signIn(), me = uid(s), last = s.config.plans.term.ends[0];
   s.store.setBillingState(me, { payg_on: 1, payg_since: new Date().toISOString() });
@@ -600,7 +674,7 @@ test("top up: amount outside 20..2000 or not a whole number is 400; HK$118 opens
   assert.deepEqual(UrlReplySchema.parse(r.body), { url: "https://checkout.stripe.test/cs_test_1" });
   assert.deepEqual(s.payments.requests, [{
     productName: "Halfold balance, HK$118", currency: "hkd", amount: 11800,
-    successUrl: ORIGIN + "/#/plan", cancelUrl: ORIGIN + "/#/plan", userId: me, email: null,
+    successUrl: ORIGIN + "/#/settings", cancelUrl: ORIGIN + "/#/settings", userId: me, email: null,
     metadata: { user: me, kind: "topup", amount: "11800" }
   }]);
   const row = s.store.checkout("cs_test_1")!;
@@ -950,7 +1024,9 @@ test("recordings: kept 30 days on the free plan, for good while paid, 30 days fr
   assert.equal(s.billing.paidEnd(benId), ended);
   assert.equal((await audio(ben, paid)).keptUntil, addDays(on(ended), 30));
   assert.equal((await home(s, ben)).usage!.audioDays, 30);
-  /* Pay as you go on: for good again; turned off a day ago: 30 days from then, the later of the two. */
+  /* Pay as you go on, with a top up paid: for good again; turned off a day ago: 30 days from then, the later of the two. */
+  s.store.addCheckout({ id: "cs_top", user_id: benId, card: "topup", kind: "topup", amount: 2000 });
+  s.store.closeCheckout("cs_top", "complete");
   s.store.setBillingState(benId, { payg_on: 1 });
   assert.deepEqual(Object.keys(await audio(ben, paid)), ["url"]);
   const off = ago(1);
@@ -962,6 +1038,54 @@ test("recordings: kept 30 days on the free plan, for good while paid, 30 days fr
   assert.equal(s.files.exists(never, "audio.m4a"), false); assert.equal(s.files.exists(paid, "audio.m4a"), true);
   assert.equal(await sweepAudio(s, new Date(Date.now() + 29 * DAY)), 0);
   assert.equal(await sweepAudio(s, new Date(Date.now() + 30 * DAY)), 1);
+});
+
+test("recordings: pay as you go keeps them for good only once a top up has been paid", async t => {
+  const s = setup({ realPlans: true }); t.after(() => s.close());
+  s.store.db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('plans_since', ?)").run(ago(100));
+  const token = await s.signIn(), me = uid(s), tz = s.config.timezone, free30 = addDays(localDate(new Date(ago(40)), tz), 30);
+  const audio = async (id: string) => (await s.call("GET", `/lectures/${id}`, { token })).body.detail.audio;
+  const id = await readyLecture(s, token);
+  s.store.db.prepare("UPDATE lectures SET created_at = ? WHERE id = ?").run(ago(40), id);
+  /* On with nothing paid: the free plan's 30 days (a switch that costs nothing does not keep recordings for good). */
+  assert.equal((await payg(s, token, { method: "balance" })).status, 200);
+  assert.equal(s.billing.planOf(me), "payg");
+  assert.equal((await audio(id)).keptUntil, free30);
+  assert.equal((await home(s, token)).usage!.audioDays, 30);
+  /* A top up opened and not paid yet: still 30 days. Paid: kept for good. */
+  const r = await topUp(s, token, 20);
+  assert.equal((await audio(id)).keptUntil, free30);
+  await payFor(s, String(r.body.url).split("/").pop()!);
+  assert.deepEqual(Object.keys(await audio(id)), ["url"]);
+  assert.equal((await home(s, token)).usage!.audioDays, undefined);
+});
+
+test("recordings of a pass holder from before 2026-11-29 (the passes table) are kept 30 days from the day that pass ended or ends", async t => {
+  const s = setup({ realPlans: true }); t.after(() => s.close());
+  s.store.db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('plans_since', ?)").run(ago(10));
+  const tz = s.config.timezone, on = (iso: string) => localDate(new Date(iso), tz), soon = new Date(Date.now() + 20 * DAY).toISOString();
+  const audio = async (token: string, id: string) => (await s.call("GET", `/lectures/${id}`, { token })).body.detail.audio;
+  const ann = await s.signIn(), ben = await s.signIn("CODE-B"), cat = (s.store.addInviteCode("CODE-C", "Cat"), await s.signIn("CODE-C"));
+  const a = await readyLecture(s, ann), b = await readyLecture(s, ben), c = await readyLecture(s, cat);
+  s.store.db.prepare("UPDATE lectures SET created_at = ?").run(ago(100));
+  const oldPass = (userId: string, until: string) => s.store.db.prepare("INSERT INTO passes (user_id, plan, until, updated_at) VALUES (?, 'plus', ?, ?)").run(userId, until, ago(120));
+  oldPass(uid(s), ago(5)); oldPass(uid(s, "CODE-B"), soon);
+  /* Ended 5 days ago: 30 days from that day. Still running: 30 days from the day it ends, not for good. No old pass: from
+     the day plans began on this server. */
+  assert.equal((await audio(ann, a)).keptUntil, addDays(on(ago(5)), 30));
+  assert.equal((await audio(ben, b)).keptUntil, addDays(on(soon), 30));
+  assert.equal((await audio(cat, c)).keptUntil, addDays(on(ago(10)), 30));
+  /* The old pass does not make anyone paid. */
+  assert.deepEqual([s.billing.planOf(uid(s)), s.billing.planOf(uid(s, "CODE-B"))], ["free", "free"]);
+  assert.equal((await home(s, ben)).usage!.audioDays, 30);
+  /* The sweep at start deletes none of them; later, each on its own day. */
+  assert.equal(await sweepAudio(s), 0);
+  assert.equal(await sweepAudio(s, new Date(Date.now() + 21 * DAY)), 1);
+  assert.equal(s.files.exists(c, "audio.m4a"), false);
+  assert.equal(await sweepAudio(s, new Date(Date.now() + 26 * DAY)), 1);
+  assert.equal(s.files.exists(a, "audio.m4a"), false);
+  assert.equal(await sweepAudio(s, new Date(Date.now() + 50 * DAY)), 0);
+  assert.equal(await sweepAudio(s, new Date(Date.now() + 51 * DAY)), 1);
 });
 
 test("plans.json: the committed file is valid; the old format with a plans array is refused with a pointer to the change", () => {

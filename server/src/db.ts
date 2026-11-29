@@ -150,7 +150,8 @@ CREATE TABLE IF NOT EXISTS login_codes (
   email TEXT PRIMARY KEY, code_hash TEXT NOT NULL, expires_at TEXT NOT NULL, tries INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS code_sends (email TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS code_sends_at ON code_sends(created_at);
-/* passes and quota: the plans of before 2026-11-29 (monthly limits, passes). Kept in old databases, no longer read or written. */
+/* passes and quota: the plans of before 2026-11-29 (monthly limits, passes). Kept in old databases and no longer written;
+   only passes.until is read, the day an old pass holder's recordings are kept from (oldPassUntil, audio.ts keptUntil). */
 CREATE TABLE IF NOT EXISTS passes (
   user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, plan TEXT NOT NULL, until TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS checkouts (
@@ -283,8 +284,9 @@ export class Store {
   /* ---- Classmates who read shared notes (billing classFree) ---- */
   /* A reader counts once per course and semester (semester: that semester's last day, plans.json term.ends): a classmate who
      comes back next semester counts again then. The first visit of the semester stays. */
+  /* False when this reader was counted already this semester. */
   addReader(courseId: string, readerId: string, semester: string, at = now()) {
-    this.db.prepare("INSERT OR IGNORE INTO class_readers (course_id, reader_id, semester, at) VALUES (?, ?, ?, ?)").run(courseId, readerId, semester, at);
+    return Number(this.db.prepare("INSERT OR IGNORE INTO class_readers (course_id, reader_id, semester, at) VALUES (?, ?, ?, ?)").run(courseId, readerId, semester, at).changes) > 0;
   }
   /* How many readers of the course came in that semester, before untilIso (null: no limit). */
   readers(courseId: string, semester: string, untilIso: string | null = null) {
@@ -333,6 +335,9 @@ export class Store {
       AND (source <> 'slides' OR recording_file IS NOT NULL) AND id NOT IN (SELECT lecture_id FROM usage) ORDER BY created_at`).all(userId) as unknown as LectureRow[];
   }
   setMediaAt(id: string, at = now()) { this.db.prepare("UPDATE lectures SET media_at = ? WHERE id = ?").run(at, id); }
+  /* The length of an upload's file, read when it arrived: what it counts for until the pipeline reads it again (billing.ts
+     soFar). The length the browser gives at finish replaces it (startProcessing). */
+  setClientDuration(id: string, seconds: number | null) { this.db.prepare("UPDATE lectures SET client_duration = ? WHERE id = ?").run(seconds, id); }
   /* Promo time used so far, by every lecture of the student but one (the one being counted). */
   bonusUsed(userId: string, exceptLecture = "") {
     return Number((this.db.prepare("SELECT COALESCE(SUM(bonus_seconds), 0) AS n FROM usage WHERE user_id = ? AND lecture_id <> ?").get(userId, exceptLecture) as { n: number }).n);
@@ -482,8 +487,16 @@ export class Store {
   }
   lastCodeSent(email: string) { return (this.db.prepare("SELECT MAX(created_at) AS at FROM code_sends WHERE email = ?").get(email) as { at: string | null }).at; }
 
-  /* ---- payment (Stripe Checkout, one-time payments). The passes table is left from the plans before 2026-11-29 and no
-     longer read. ---- */
+  /* ---- payment (Stripe Checkout, one-time payments). The passes table is left from the plans before 2026-11-29: only
+     when an old pass ended is read (oldPassUntil). ---- */
+  /* When the student's pass of before 2026-11-29 ended, or ends (ISO); null when they had none. */
+  oldPassUntil(userId: string) { return (this.db.prepare("SELECT until FROM passes WHERE user_id = ?").get(userId) as { until: string } | undefined)?.until ?? null; }
+  /* The student's semester passes that were paid (billing.ts takeBackTerm: which one pays for the pass after a refund). */
+  paidTerms(userId: string) {
+    return this.db.prepare("SELECT * FROM checkouts WHERE user_id = ? AND kind = 'term' AND status = 'complete' ORDER BY done_at").all(userId) as unknown as CheckoutRow[];
+  }
+  /* Whether the student has paid a top up, ever (billing.ts keepsForGood). */
+  paidTopUp(userId: string) { return !!this.db.prepare("SELECT 1 FROM checkouts WHERE user_id = ? AND kind = 'topup' AND status = 'complete' LIMIT 1").get(userId); }
   addCheckout(c: Pick<CheckoutRow, "id" | "user_id" | "card"> & Partial<Pick<CheckoutRow, "plan" | "days" | "kind" | "amount">>) {
     this.db.prepare("INSERT OR IGNORE INTO checkouts (id, user_id, card, mode, status, created_at, plan, days, kind, amount) VALUES (?, ?, ?, 'payment', 'open', ?, ?, ?, ?, ?)")
       .run(c.id, c.user_id, c.card, now(), c.plan ?? null, c.days ?? null, c.kind ?? null, c.amount ?? null);

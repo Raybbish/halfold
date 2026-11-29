@@ -6,7 +6,7 @@
 import { randomInt } from "node:crypto";
 import type { Store, UserRow } from "./db";
 import { fail } from "./http/errors";
-import type { PriceBook } from "./plans";
+import { hoursText, type PriceBook } from "./plans";
 import { addDays, startOfDay } from "./time";
 
 /* Codes are typed by hand from a poster or a message, so no spaces, any case. */
@@ -51,9 +51,9 @@ export function findPromo(store: Store, book: PriceBook, code: string, at = new 
   return { kind: "campaign", code: row.code, seconds: row.seconds };
 }
 
-/* One transaction: nothing is kept when any part fails. */
+/* One transaction: nothing is kept when any part fails. Each code used is logged (ids and the code). */
 export function usePromo(store: Store, book: PriceBook, userId: string, code: string, at = new Date(), timeZone = "Asia/Hong_Kong") {
-  store.atomic(() => {
+  const used = store.atomic(() => {
     const found = findPromo(store, book, code, at, timeZone) ?? fail(404, "That promo code is not valid. Check it and try again.");
     const user = store.user(userId) ?? fail(404, "That account does not exist.");
     if (store.billingState(userId).promo_used) fail(409, "You have already used a promo code.");
@@ -65,5 +65,8 @@ export function usePromo(store: Store, book: PriceBook, userId: string, code: st
     store.setBillingState(userId, { promo_used: label, referred_by: found.kind === "referral" ? found.owner.id : undefined });
     if (found.kind === "campaign" && Number(store.db.prepare("UPDATE promo_codes SET uses = uses + 1 WHERE code = ? AND (max_uses IS NULL OR uses < max_uses)").run(found.code).changes) !== 1)
       fail(404, "That promo code is not valid. Check it and try again.");
+    return { found, label };
   });
+  const { found, label } = used;
+  console.log(`[billing] promo code ${label} used by student ${userId} (${found.kind === "referral" ? "referral of " + found.owner.id : "campaign"}): ${hoursText(found.seconds / 3600)} added`);
 }

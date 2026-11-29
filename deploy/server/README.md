@@ -74,7 +74,15 @@ halfold invite new
    ```
 
    不设 `STRIPE_ALLOW_LIVE=on` 时 live key 会被拒绝，付款关掉，日志里说明原因。`halfold status` 的日志里应该是 `payments: Stripe LIVE`。
-7. **验收**：先充值 HK$20（真卡，最小的一笔）：`halfold plan show <你的邮箱>` 或主页的 `billing.payg.balance` 是 20；Stripe 后台 → Webhooks 里这个地址的事件都是 200。在 Payments 里找到这笔点 Refund（全额）：几秒后余额回到 0，`halfold logs` 里有一行 `[billing] refund: ...`。再买一次学期通（HK$398）并全额退款：设置页回到 Free。退款几天后回到卡上；Stripe 退款时不退手续费。
+7. **验收**：先充值 HK$20（真卡，最小的一笔）。现在的前端还没有充值的地方（加方案页的前端 PR 才有；也可以等它合进来再验收），所以先用自己的账号登录网站，在浏览器开发者工具的 Console 里调 `POST /api/billing/topup`，打开它回的 Stripe 付款页：
+
+   ```js
+   const { token } = JSON.parse(localStorage.getItem("sidenote.session"));
+   const r = await fetch("/api/billing/topup", { method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: JSON.stringify({ amount: 20 }) });
+   location.href = (await r.json()).url;
+   ```
+
+   付完回到设置页。`halfold plan show <你的邮箱>` 或主页的 `billing.payg.balance` 是 20；Stripe 后台 → Webhooks 里这个地址的事件都是 200。在 Payments 里找到这笔点 Refund（全额）：几秒后余额回到 0（`halfold plan show` 里看；只有扣成负数时 `halfold logs` 里才有一行 `[billing] refund: ...`）。再在设置页买一次学期通（HK$398）并全额退款：设置页回到 Free，`halfold logs` 里有一行 `[billing] refund: the semester pass of student ... ends now`。退款几天后回到卡上；Stripe 退款时不退手续费。
 
 回到只收测试付款：`halfold env` 里换回 `sk_test_` 的 key 和测试模式的 `whsec_`，删掉 `STRIPE_ALLOW_LIVE`。
 
@@ -220,6 +228,6 @@ ssh -t ubuntu@<IP> 'D=/srv/halfold/server/data && sudo systemctl stop halfold &&
 ## 说明
 
 - **只能从 Caddy 进来**：`halfold.service` 设了 `HOST=127.0.0.1`，8787 端口从外面连不上。
-- **磁盘**：回放录音每小时 21.5 MB，90 分钟的课约 32 MB。学期通和按小时付的录音一直保留，`df -h /` 看剩多少。设了 R2（“录音存到 R2”）之后，硬盘上只剩还没写好笔记的课的文件，和转写服务的原始返回（比录音小得多）；R2 存储 10 GB 以内免费，之后每 GB 每月 0.015 美元，下载不收流量费。
+- **磁盘**：回放录音每小时 21.5 MB，90 分钟的课约 32 MB。学期通和充值过的按小时付的录音一直保留，`df -h /` 看剩多少。设了 R2（“录音存到 R2”）之后，硬盘上只剩还没写好笔记的课的文件，和转写服务的原始返回（比录音小得多）；R2 存储 10 GB 以内免费，之后每 GB 每月 0.015 美元，下载不收流量费。
 - **yt-dlp** 每天自动更新（`/etc/cron.daily/yt-dlp-update`）。YouTube 常挡数据中心的 IP，所以在服务器上贴 YouTube 链接比在自己电脑上更容易失败；学生会看到原因，可以下载后上传。
 - **系统更新**：Ubuntu 默认自动装安全更新。偶尔 `sudo apt upgrade` 并重启机器，服务器和 Caddy 会自己起来。

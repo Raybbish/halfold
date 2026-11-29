@@ -38,10 +38,10 @@ export function upcomingView(u: UpcomingRow): Upcoming {
 }
 
 /* usage is kept for the settings page of the front end that has no plan page yet: minutesLimit is a whole day, so nothing
-   is refused by it; audioDays only while the student does not pay (recordings are kept for good while they do). */
+   is refused by it; audioDays only while the student's recordings are not kept for good (billing.ts keepsForGood). */
 export function homeView(d: { store: Store; config: Config; billing: Billing }, user: UserRow, now = new Date()): Home {
   const { store, config } = d, today = localDate(now, config.timezone), keep = config.plans.free.audioDays;
-  const paying = d.billing.planOf(user.id, now) !== "free";
+  const forGood = d.billing.keepsForGood(user.id, now);
   const profile = store.profile(user.id), guess = profile?.school ? null : schoolGuess(user.email);
   return {
     user: { name: user.name, ...userProfile(profile) },   // the profile and consents (profile.ts, API-CHANGES.md 14)
@@ -49,7 +49,7 @@ export function homeView(d: { store: Store; config: Config; billing: Billing }, 
     lectures: store.lectures(user.id).map(l => lectureView(l, config.timezone, now)),
     upcoming: store.upcoming(user.id, today).map(upcomingView),
     settings: { classLanguage: user.class_language, zhDefault: !!user.zh_default, ...(user.zh_script === "hant" || user.zh_script === "hans" ? { zhScript: user.zh_script } : {}) },
-    usage: { minutesToday: liveMinutesToday(store, user.id, config.timezone, now), minutesLimit: 1440, ...(paying || keep === null ? {} : { audioDays: keep }) },
+    usage: { minutesToday: liveMinutesToday(store, user.id, config.timezone, now), minutesLimit: 1440, ...(forGood || keep === null ? {} : { audioDays: keep }) },
     today, reviewCount: store.reviewCards(user.id).length,
     ...(guess ? { schoolGuess: guess } : {}),
     billing: d.billing.view(user.id, now)

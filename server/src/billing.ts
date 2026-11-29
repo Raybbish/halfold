@@ -26,20 +26,23 @@ import { fail } from "./http/errors";
 import { carryInto, split, type Allowance, type PlanId } from "./meter";
 import { isLive, type Meter } from "./pipeline";
 import { normPromo, referralCode, usePromo } from "./promo";
-import { minorUnits, money, semesterOf, symbol, termEndsOn } from "./plans";
+import { hoursText, minorUnits, money, semesterOf, symbol, termEndsOn } from "./plans";
 import type { CheckoutInfo, PaymentEvent, Payments } from "./pay/stripe";
 import { readCharge, readCheckout, readDispute } from "./pay/stripe";
 import { addDays, localDate, monthKey, monthOf, shortDate, startOfDay, weekOf } from "./time";
 
 const OPEN_CHECKOUT_MS = 86400_000;   // a Stripe Checkout link works for 24 hours
 const HOUR = 3600;
+/* Where Stripe sends the student back after paying or cancelling, after the site's address: the settings page, which
+   shows the plans and the balance until the front end has its plan page. The front-end PR that adds #/plan changes this
+   to "/#/plan" (and API-CHANGES.md 17 with it). */
+export const PAID_RETURN = "/#/settings";
+const YMD = /^\d{4}-\d{2}-\d{2}$/;
 
 /* A semester pass that ends on `day` (YYYY-MM-DD) runs until the end of that day in the time zone: billing_state
    term_until is that instant (the start of the next day). termLastDay turns it back into the day. */
 export const termUntil = (day: string, timeZone: string) => startOfDay(addDays(day, 1), timeZone).toISOString();
 export const termLastDay = (until: string, timeZone: string) => localDate(new Date(Date.parse(until) - 1), timeZone);
-/* "1.5 hours", "15 hours", "1 hour". */
-export const hoursText = (h: number) => { const n = +h.toFixed(2); return n === 1 ? "1 hour" : `${n} hours`; };
 
 const total = (rows: UsageRow[], k: "seconds" | "free_seconds" | "paid_seconds" | "amount_cents") => rows.reduce((n, u) => n + u[k], 0);
 const units = (cents: number) => Math.round(cents / 10) / 10;   // cents -> currency units, to one decimal (the designer's figures)
@@ -48,8 +51,8 @@ const isCents = (n: number | null): n is number => typeof n === "number" && Numb
    began on Sunday night stays in that week, however late its notes are written); an upload or a link when the file
    came or the link was pasted. */
 const mediaAt = (l: LectureRow) => isLive(l) ? l.created_at : l.media_at ?? l.created_at;
-/* How long a lecture not counted yet is so far: the length read, else the live audio received, else the length the
-   browser gave when it was finished. */
+/* How long a lecture not counted yet is so far: the length read, else the live audio received, else the length of an
+   upload's file read when it arrived (POST /lectures/:id/recording) or the one the browser gave when it was finished. */
 const soFar = (l: LectureRow) => l.duration ?? (l.live_audio > 0 ? l.live_audio : l.client_duration ?? 0);
 
 /* What the student has left in a week and a month, and the recording of that week. owing: what the lectures still in
@@ -69,6 +72,13 @@ export class Billing implements Meter {
     if (s.term_until && Date.parse(s.term_until) > at.getTime()) return "term";
     return s.payg_on ? "payg" : "free";
   }
+  /* Whether the student's recordings are kept for good now (audio.ts keptUntil, GET /home usage.audioDays): while the
+     semester pass runs, and on pay as you go once a top up has been paid. Turning pay as you go on costs nothing, so on
+     its own it keeps them no longer than the free plan does. */
+  keepsForGood(userId: string, at = new Date()) {
+    const plan = this.planOf(userId, at);
+    return plan === "term" || (plan === "payg" && this.d.store.paidTopUp(userId));
+  }
   /* When paid time last ended (ISO): a semester pass that is over, or pay as you go turned off, whichever was later.
      Recordings of a student back on the free plan are kept free.audioDays from that day (audio.ts keptUntil). */
   paidEnd(userId: string, at = new Date()): string | null {
@@ -87,10 +97,14 @@ export class Billing implements Meter {
     return { readers, free, until: free ? sem.end : null };
   }
   /* A signed-in account opened or saved the course's shared notes, now: counted once for this semester. Nothing is kept
-     on a day with no semester in plans.json. */
+     on a day with no semester in plans.json. The reader that makes the course free is logged (the spec keeps no other
+     guard against a student's own second accounts). */
   readerCame(courseId: string, readerId: string, at = new Date()) {
-    const sem = semesterOf(this.book, localDate(at, this.tz));
-    if (sem) this.d.store.addReader(courseId, readerId, sem.end, at.toISOString());
+    const { store } = this.d, sem = semesterOf(this.book, localDate(at, this.tz));
+    if (!sem || !store.addReader(courseId, readerId, sem.end, at.toISOString())) return;
+    const n = store.readers(courseId, sem.end);
+    if (n === this.book.classReaders)
+      console.log(`[billing] course ${courseId} of student ${store.courseById(courseId)?.user_id} has ${n} class readers this semester (the last: ${readerId}): free to record until ${sem.end}`);
   }
   private freeCourse(courseId: string, at: Date) { return this.classFree(courseId, at).free; }
 
@@ -112,14 +126,16 @@ export class Billing implements Meter {
     } };
   }
   /* What the student has now, the lectures still being recorded or made counted as if they were done (two lectures at
-     once cannot both use the last minutes). `when`: the week and month to look at (default: those of `at`). */
+     once cannot both use the last minutes), each as it will be counted: one in a course free for its class uses no free
+     time or balance, only the week's hours. `when`: the week and month to look at (default: those of `at`). `except`:
+     a lecture left out (its own file sent again). */
   private standing(userId: string, at: Date, when = at, except = ""): Standing {
     const tz = this.tz, week = weekOf(when, tz), st = this.ledger(userId, this.planOf(userId, at), week, monthKey(when, tz), except);
     for (const l of this.d.store.inProgress(userId)) {
       /* Slides being matched to notes (refile) change nothing about the recording: a lecture from before this billing
          has no usage row, and is not counted for it. */
       if (l.id === except || l.refile || weekOf(new Date(mediaAt(l)), tz) !== week) continue;
-      const s = split(soFar(l), st.a);
+      const s = split(soFar(l), { ...st.a, classFree: this.freeCourse(l.course_id, new Date(mediaAt(l))) });
       st.a.freeLeft -= s.free; st.a.bonusLeft -= s.bonus; st.a.capLeftCents -= s.cents; st.a.balanceCents -= s.cents; st.weekSeconds += soFar(l); st.owing += s.debt;
     }
     return st;
@@ -139,18 +155,21 @@ export class Billing implements Meter {
 
   /* The pipeline (Meter): the lecture's length is known, or read again. A saved copy of shared notes and a study pack
      from slides alone record nothing. Divided by the plan the student is on now. The ledger read and the row written
-     from it are one transaction: the charge is written against the very balance and month it was worked out from. */
+     from it are one transaction: the charge is written against the very balance and month it was worked out from. A
+     lecture free for its class is logged (lectures moved into such a course are not guarded against otherwise). */
   counted(lectureId: string, at = new Date()) {
     const { store } = this.d;
-    store.atomic(() => {
+    const free = store.atomic(() => {
       const l = store.lecture(lectureId);
-      if (!l || l.copied_from || (l.source === "slides" && !l.recording_file)) return;
+      if (!l || l.copied_from || (l.source === "slides" && !l.recording_file)) return null;
       const seconds = l.duration ?? l.client_duration ?? l.live_audio, media = mediaAt(l), from = new Date(media);
       const st = this.ledger(l.user_id, this.planOf(l.user_id, at), weekOf(from, this.tz), monthKey(from, this.tz), l.id);
       const s = split(seconds, { ...st.a, classFree: this.freeCourse(l.course_id, from) });
       store.putUsage({ lecture_id: l.id, user_id: l.user_id, course_id: l.course_id, media_at: media, week: st.week, month: st.month, seconds,
         free_seconds: s.free, bonus_seconds: s.bonus, debt_seconds: s.debt, paid_seconds: s.paid, covered: s.covered, amount_cents: s.cents, updated_at: at.toISOString() });
+      return s.covered === "class" ? { l, seconds } : null;
     });
+    if (free) console.log(`[billing] lecture ${free.l.id} of student ${free.l.user_id} (course ${free.l.course_id}) counted free for its class: ${Math.round(free.seconds)} s`);
   }
   /* The lecture failed: the student got nothing from it, so it uses nothing (and its charge comes back). Try again counts it again. */
   failed(lectureId: string) { this.d.store.dropUsage(lectureId); }
@@ -160,12 +179,14 @@ export class Billing implements Meter {
   noted(lectureId: string) {
     const { store } = this.d, l = store.lecture(lectureId);
     if (!l || !store.usage(lectureId)) return;
-    store.atomic(() => {
+    const owner = store.atomic(() => {
       const s = store.billingState(l.user_id);
-      if (!s.referred_by || s.referral_rewarded) return;
+      if (!s.referred_by || s.referral_rewarded) return null;
       store.addBonus(s.referred_by, Math.round(this.book.referral.bonusHours * HOUR), "referral:" + l.user_id);
       store.setBillingState(l.user_id, { referral_rewarded: 1 });
+      return s.referred_by;
     });
+    if (owner) console.log(`[billing] referral: student ${owner} got ${hoursText(this.book.referral.bonusHours)} for the first lecture with notes (${l.id}) of student ${l.user_id}`);
   }
 
   /* POST /billing/promo: a code given after signing up. */
@@ -178,16 +199,18 @@ export class Billing implements Meter {
   /* Before a lecture that records starts (POST /lectures) and again when its recording arrives (an upload, a link):
      402 free_quota on the free plan with no free time left; 402 balance_empty on pay as you go with no free time, an
      empty balance and the month's ceiling not reached; 429 weekly_cap on a paid plan past its hours this week. A
-     recording in progress is never stopped for these. */
-  checkStart(userId: string, courseId: string, at = new Date()) {
-    const st = this.standing(userId, at), b = this.book, classFree = this.freeCourse(courseId, at);
+     recording in progress is never stopped for these. `except`: the lecture whose file has just arrived, when it had one
+     already (sent again): its earlier file is not counted against it. */
+  checkStart(userId: string, courseId: string, at = new Date(), except = "") {
+    const st = this.standing(userId, at, at, except), b = this.book, classFree = this.freeCourse(courseId, at);
     const left = this.freeLeft(st.a), back = left <= 0 ? shortDate(this.backOn(userId, st)) : "";
     if (!classFree && st.plan === "free" && left <= 0)
       fail(402, `You have used this week's free recording time. It is back on Monday ${back}. Until then you can still make a study pack from the slides alone, or see the plans in Settings.`, "free_quota");
     if (!classFree && st.plan === "payg" && left <= 0 && st.a.capLeftCents > 0 && st.a.balanceCents <= 0)
       fail(402, `Your balance and this week's free recording time are used up. Add money to your balance to record now, or wait until Monday ${back}, when the free time is back.`, "balance_empty");
+    /* In a course recorded for the class the student may be on the free plan: not "paid plans". */
     if ((classFree || st.plan !== "free") && st.weekSeconds >= b.paid.weeklyHours * HOUR)
-      fail(429, `You have recorded the ${hoursText(b.paid.weeklyHours)} a week that paid plans allow. Recording is back on Monday ${shortDate(addDays(st.week, 7))}. Until then you can still make a study pack from the slides alone.`, "weekly_cap");
+      fail(429, `You have recorded the ${hoursText(b.paid.weeklyHours)} a week ${classFree ? "Halfold allows, courses you record for your class included" : "that paid plans allow"}. Recording is back on Monday ${shortDate(addDays(st.week, 7))}. Until then you can still make a study pack from the slides alone.`, "weekly_cap");
   }
   /* How many more seconds of this live lecture can be recorded before the student's recording time runs out, and which
      limit that is: the free time (free plan), the balance (pay as you go, unless the month's ceiling is reached), the
@@ -259,7 +282,7 @@ export class Billing implements Meter {
     const ends = termEndsOn(this.book, localDate(at, tz));
     if (!ends) fail(409, "The semester pass is not on sale just now: no semester end is set for it. Please try again later.");
     if (!pay) return null;
-    const name = `Halfold semester pass, until ${shortDate(ends!, true)}`, back = webBase + "/#/plan", amount = minorUnits(this.book.term.price);
+    const name = `Halfold semester pass, until ${shortDate(ends!, true)}`, back = webBase + PAID_RETURN, amount = minorUnits(this.book.term.price);
     const r = await pay.createCheckout({
       productName: name, currency: this.book.currency.toLowerCase(), amount, successUrl: back, cancelUrl: back, userId: user.id, email: user.email,
       metadata: { user: user.id, kind: "term", until: ends!, amount: String(amount) }
@@ -268,6 +291,11 @@ export class Billing implements Meter {
        change what this Checkout bought. */
     store.addCheckout({ id: r.id, user_id: user.id, card: "term", kind: "term", amount, plan: ends! });
     return r.url;
+  }
+  /* npm run plan -- give --term-until: the pass until the end of `day` (an earlier day ends it), for a payment taken
+     another way. No Checkout pays for it, so a refund of one of the student's Stripe passes later leaves it (takeBackTerm). */
+  giveTerm(userId: string, day: string) {
+    this.d.store.setBillingState(userId, { term_until: termUntil(day, this.tz), term_checkout: null });
   }
   /* The student's earlier Checkouts that are still open (another tab, a second click) are closed before a new one is
      made, so only the latest choice can be paid, not two by mistake. One that was paid meanwhile is applied instead, and
@@ -305,7 +333,7 @@ export class Billing implements Meter {
       return fail(400, `Choose a whole amount from ${money(cur, p.minTopUp)} to ${money(cur, p.maxTopUp)}.`);
     if (!pay) return null;
     await this.closeOpen(pay, user.id, at);
-    const cents = minorUnits(amount), back = webBase + "/#/plan";
+    const cents = minorUnits(amount), back = webBase + PAID_RETURN;
     const r = await pay.createCheckout({
       productName: `Halfold balance, ${money(cur, amount)}`, currency: cur.toLowerCase(), amount: cents, successUrl: back, cancelUrl: back, userId: user.id, email: user.email,
       metadata: { user: user.id, kind: "topup", amount: String(cents) }
@@ -335,7 +363,7 @@ export class Billing implements Meter {
   private adopt(c: CheckoutInfo) {
     const { store } = this.d, uid = c.metadata.user, kind = c.metadata.kind, amount = Number(c.metadata.amount);
     if (!uid || !store.user(uid) || !kind) return undefined;
-    const until = kind === "term" && /^\d{4}-\d{2}-\d{2}$/.test(c.metadata.until ?? "") ? c.metadata.until : null;
+    const until = kind === "term" && YMD.test(c.metadata.until ?? "") ? c.metadata.until : null;
     store.addCheckout({ id: c.id, user_id: uid, card: kind, kind, amount: Number.isInteger(amount) && amount > 0 ? amount : null, plan: until });
     return store.checkout(c.id);
   }
@@ -345,13 +373,16 @@ export class Billing implements Meter {
     if (row.kind === "topup") return this.creditTopUp(row);
     console.warn(`[billing] checkout ${row.id} of student ${row.user_id} was paid for "${row.kind ?? row.card}", which this server does not sell: nothing was given. Refund it in the Stripe Dashboard.`);
   }
-  /* The pass runs to the end of the last day it was bought for (checkouts.plan). A pass that somehow runs longer already
-     (two paid in a race) is not shortened. */
+  /* The pass runs to the end of the last day it was bought for (checkouts.plan), and this Checkout is the one that pays
+     for it (term_checkout). A pass that already runs as long or longer (the same days paid twice, in a race or by a slow
+     payment method; a pass given by hand) is not shortened and stays the student's: this payment does not take it over,
+     so a refund of it later leaves that pass (takeBackTerm). */
   private creditTerm(row: CheckoutRow) {
     const { store } = this.d, day = row.plan;
-    if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(day)) { console.warn(`[billing] semester pass ${row.id} of student ${row.user_id} has no last day: nothing was given. Refund it in the Stripe Dashboard.`); return; }
+    if (!day || !YMD.test(day)) { console.warn(`[billing] semester pass ${row.id} of student ${row.user_id} has no last day: nothing was given. Refund it in the Stripe Dashboard.`); return; }
     const until = termUntil(day, this.tz), had = store.billingState(row.user_id).term_until;
-    store.setBillingState(row.user_id, { term_until: had && Date.parse(had) > Date.parse(until) ? had : until, term_checkout: row.id });
+    if (had && Date.parse(had) >= Date.parse(until)) return;
+    store.setBillingState(row.user_id, { term_until: until, term_checkout: row.id });
   }
   /* The amount the Checkout was made for (checkouts.amount, cents) is added to the balance, its line named by the
      Checkout. One adopted without a usable amount gives nothing. */
@@ -401,11 +432,25 @@ export class Billing implements Meter {
     const left = store.balanceCents(row.user_id);
     if (left < 0) console.warn(`[billing] ${what}: top up ${row.id} of student ${row.user_id}: ${cents} cents taken back, more than was left; the balance is below 0 (${left} cents)`);
   }
-  /* Given back in full (a part refund is taken as goodwill): the pass ends now, if it is the one this payment bought and is
-     still running. It is never moved later. */
+  /* Given back in full (a part refund is taken as goodwill), the payment no longer pays for the student's pass. Only the
+     pass this payment pays for (term_checkout) is touched, and only while it runs: one given by hand (no term_checkout)
+     or paid for by another Checkout is left as it is. If another term Checkout of the student's is paid, not given back in
+     full, and its last day is still ahead (the same days paid twice), the pass runs on to that day, paid for by that one;
+     else it ends now. It is never moved later. */
   private takeBackTerm(row: CheckoutRow, share: number, what: string, at: Date) {
-    const { store } = this.d, s = store.billingState(row.user_id);
+    const { store } = this.d, tz = this.tz, s = store.billingState(row.user_id);
     if (share < 0.999 || s.term_checkout !== row.id || !s.term_until || Date.parse(s.term_until) <= at.getTime()) return;
+    const other = store.paidTerms(row.user_id)
+      .filter(c => c.id !== row.id && c.returned < 0.999 && YMD.test(c.plan ?? ""))
+      .map(c => ({ id: c.id, until: termUntil(c.plan!, tz) }))
+      .filter(c => Date.parse(c.until) > at.getTime())
+      .reduce<{ id: string; until: string } | null>((m, c) => !m || Date.parse(c.until) > Date.parse(m.until) ? c : m, null);
+    if (other) {
+      const until = Date.parse(other.until) < Date.parse(s.term_until) ? other.until : s.term_until;
+      store.setBillingState(row.user_id, { term_until: until, term_checkout: other.id });
+      console.warn(`[billing] ${what}: the semester pass of student ${row.user_id} is no longer paid for by checkout ${row.id}; checkout ${other.id} pays for it, until ${termLastDay(until, tz)}`);
+      return;
+    }
     store.setBillingState(row.user_id, { term_until: at.toISOString() });
     console.warn(`[billing] ${what}: the semester pass of student ${row.user_id} (checkout ${row.id}) ends now`);
   }

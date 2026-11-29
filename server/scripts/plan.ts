@@ -9,12 +9,13 @@
                                                    expires): for testers, or to make up for a lecture that went wrong
      npm run plan -- give <email|invite code> --term-until YYYY-MM-DD
                                                    the semester pass until the end of that day (an earlier day ends it):
-                                                   for a payment taken another way (FPS, PayMe). Does not touch Stripe. */
+                                                   for a payment taken another way (FPS, PayMe). Does not touch Stripe;
+                                                   a later refund of a Stripe pass of theirs leaves this one. */
 import fs from "node:fs";
 import path from "node:path";
 import { loadConfig } from "../src/config";
 import { Store } from "../src/db";
-import { Billing, termLastDay, termUntil } from "../src/billing";
+import { Billing, termLastDay } from "../src/billing";
 import { localDate } from "../src/time";
 
 const config = loadConfig(), tz = config.timezone;
@@ -55,7 +56,7 @@ else if ((cmd === "show" || cmd === "give") && who) {
       store.addBonus(u.id, Math.round(Number(h) * 3600), "adjust:" + new Date().toISOString());
       console.log(`${line(u)}\npromo time left: ${hours(billing.view(u.id).free.bonusSeconds)}`);
     } else if (day !== undefined && h === undefined && /^\d{4}-\d{2}-\d{2}$/.test(day) && !Number.isNaN(Date.parse(day))) {
-      store.setBillingState(u.id, { term_until: termUntil(day, tz) });
+      billing.giveTerm(u.id, day);
       console.log(line(u));
     } else { console.log(USAGE); process.exitCode = 1; }
   }

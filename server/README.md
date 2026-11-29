@@ -199,13 +199,13 @@ R2 和每天的备份（`deploy/server/backup.sh`）可以用同一个 bucket：
 |---|---|---|---|
 | 录音时长 | 每周 1.5 小时（`free.weeklyHours`），香港时间周一 0 点补满 | 先用免费时长，超出的每小时 HK$4（`payg.ratePerHour`）从预付的余额扣，每个月最多 HK$118（`payg.monthlyCap`） | HK$398（`term.price`）一次付清，所有课都不用免费时长、不扣余额 |
 | 每周上限 | 没有（免费时长就是上限） | 15 小时（`paid.weeklyHours`） | 15 小时 |
-| 录音保留 | 30 天（`free.audioDays`） | 一直保留 | 一直保留 |
+| 录音保留 | 30 天（`free.audioDays`） | 充值付过一次以后一直保留（只打开没充过：30 天） | 有效期间一直保留 |
 
 - 一堂课录到一半时长用完，照样录完、写笔记；超出的从下周的免费时长扣（欠下周）。推广时长（`promo`、`referral`）在每周免费时长之后用，不过期。
 - 复习包、提问、Catch me up、存同学分享的笔记、只有课件的学习包都不算时长，也没有次数限制。写笔记失败的课不算；删课不退。
 - 学期通用到 `term.ends` 里第一个离今天至少 `term.minDays`（28）天的日期。`term.ends` 要按学校的校历填（升序）；一个都不够远时启动会警告，学期通卖不了。
-- 旧格式（有 `plans` 数组、`passes`）启动时报错。
-- 学期通：`POST /checkout`（`planId: "term"`）开 Stripe Checkout，一次付清，不续费。付完（webhook，或学生回来时服务器去问 Stripe）学期通到那天结束；Stripe 后台全额退款或争议输了就马上结束，部分退款不动。
+- 旧格式（有 `plans` 数组、`passes`）启动时报错。数据库里旧的 `passes` 表只读一样：旧通行证结束（或会结束）的那天，那以后录音再留 30 天；旧通行证不算付费。
+- 学期通：`POST /checkout`（`planId: "term"`）开 Stripe Checkout，一次付清，不续费，付完或取消都回到设置页（`#/settings`；前端有了方案页后改成 `#/plan`，`billing.ts` 的 `PAID_RETURN`）。付完（webhook，或学生回来时服务器去问 Stripe）学期通到那天结束；Stripe 后台全额退款或争议输了就马上结束，部分退款不动。同一个学生付了两张时退掉一张，另一张还付着就照样有效；`plan -- give --term-until` 手动给的，退 Stripe 的那张不影响它。
 - 按小时付：先付后用，不存卡，月底不扣钱。学生在 `POST /billing/payg` 打开，`POST /billing/topup` 充 HK$20 到 HK$2000（Stripe Checkout，付完加到余额）。Stripe 后台退款会从余额减掉退的部分；退的钱已经花掉时余额可以是负数，之后免费时长用完不能开始新课，直到再充值。
 - 推广码：学生自己的码（第一次打开主页时生成）和活动码（`npm run promo`）都能在注册时填在邀请码一栏，或新账号在设置里填，送 `promo.bonusHours` 小时；学生的码让他在新用户第一堂课写好后多得 `referral.bonusHours` 小时。
 - 替全班录音：一门课的分享链接被 `classReaders`（5）个登录的同学打开或存了副本，这门课的录音到学期结束不占免费时长、不扣钱，仍算每周 15 小时。

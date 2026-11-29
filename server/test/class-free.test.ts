@@ -1,5 +1,6 @@
 /* Billing: a course is free to record once classReaders classmates have read the student's shared notes (spec "替全班录音").
-   Time is moved by passing `at` to Billing and by giving readers their own `at`. */
+   Time is moved by passing `at` to Billing and by giving readers their own `at`. The semesters are 60, 200 and 340 days
+   away whatever day the tests run (semesters): the committed term.ends run out. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { HomeSchema, SharedReplySchema } from "../src/shapes";
@@ -8,6 +9,11 @@ import { localDate } from "../src/time";
 import { anotherRecording, fileForm, readyLecture, setup, type TestServer } from "./helpers";
 
 const DAY = 86400_000;
+function semesters(t: { after: (fn: () => unknown) => void }) {
+  const s = setup({ realPlans: true, plans: p => { const d = localDate(new Date(), "Asia/Hong_Kong"); p.term.ends = [addDays(d, 60), addDays(d, 200), addDays(d, 340)]; } });
+  t.after(() => s.close());
+  return s;
+}
 const lasting = (s: TestServer, seconds: number) => { (s.media as any).duration = seconds; };
 const uid = (s: TestServer, code = "CODE-A") => s.store.userByCode(code)!.id;
 const shareIdOf = async (s: TestServer, token: string, lecture: string) => ((await s.call("POST", `/lectures/${lecture}/share`, { token })).body.url as string).split("#/s/")[1];
@@ -20,7 +26,7 @@ async function classmates(s: TestServer, n: number, from = 1) {
 const home = async (s: TestServer, token: string) => HomeSchema.parse((await s.call("GET", "/home", { token })).body);
 
 test("class-free: 5 signed-in classmates who opened or saved the shared notes make the course free until the semester ends", async t => {
-  const s = setup({ realPlans: true }); t.after(() => s.close());
+  const s = semesters(t);
   const token = await s.signIn("CODE-A", "Ann Lee"), lec = await readyLecture(s, token), courseId = s.store.lecture(lec)!.course_id;
   const share = await shareIdOf(s, token, lec), r = await classmates(s, 5);
   const end = s.config.plans.term.ends.find(d => d >= localDate(new Date(), s.config.timezone))!;
@@ -36,7 +42,7 @@ test("class-free: 5 signed-in classmates who opened or saved the shared notes ma
 });
 
 test("class-free: the owner, readers without a token, and the same reader twice do not count; a bad token is read as no token", async t => {
-  const s = setup({ realPlans: true }); t.after(() => s.close());
+  const s = semesters(t);
   const token = await s.signIn("CODE-A", "Ann Lee"), lec = await readyLecture(s, token), courseId = s.store.lecture(lec)!.course_id;
   const share = await shareIdOf(s, token, lec), [a, b] = await classmates(s, 2);
   await s.call("GET", `/shared/${share}`, { token });   // the owner
@@ -57,7 +63,7 @@ test("class-free: the owner, readers without a token, and the same reader twice 
 });
 
 test("class-free: lectures of that course use no free time and no balance but count for the 15 hours a week", async t => {
-  const s = setup({ realPlans: true }); t.after(() => s.close());
+  const s = semesters(t);
   const token = await s.signIn("CODE-A", "Ann Lee"), me = uid(s);
   lasting(s, 3600);
   const lec = await readyLecture(s, token), courseId = s.store.lecture(lec)!.course_id, share = await shareIdOf(s, token, lec);
@@ -76,8 +82,43 @@ test("class-free: lectures of that course use no free time and no balance but co
   assert.ok(me);
 });
 
+test("class-free: a lecture of that course still being recorded or written does not lower free.leftSeconds", async t => {
+  const s = semesters(t);
+  const token = await s.signIn("CODE-A", "Ann Lee");
+  lasting(s, 3600);
+  const lec = await readyLecture(s, token), courseId = s.store.lecture(lec)!.course_id, share = await shareIdOf(s, token, lec);
+  for (const x of await classmates(s, 5)) await s.call("GET", `/shared/${share}`, { token: x.token });
+  assert.equal((await home(s, token)).billing!.free.leftSeconds, 1800);
+  /* Two hours in the free course: its file is here, its notes not written yet. */
+  const long = (await s.call("POST", "/lectures", { token, json: { courseId, title: "Long", language: "en", source: "upload" } })).body.id;
+  s.store.db.prepare("UPDATE lectures SET client_duration = 7200, media_at = ? WHERE id = ?").run(new Date().toISOString(), long);
+  const b = (await home(s, token)).billing!;
+  assert.deepEqual([b.free.leftSeconds, b.paid.usedSeconds], [1800, 3600 + 7200], "free time untouched; the 15 hours a week still count it");
+  /* So another course still has the week's free time to start a lecture with. */
+  const other = (await s.call("POST", "/courses", { token, json: { code: "MATH 1", name: "" } })).body.id;
+  assert.equal((await s.call("POST", "/lectures", { token, json: { courseId: other, title: "Next", language: "en", source: "upload" } })).status, 200);
+});
+
+test("class-free: the reader that makes a course free, and each lecture counted free for its class, write one [billing] line", async t => {
+  const s = semesters(t), lines: string[] = [];
+  t.mock.method(console, "log", (...a: unknown[]) => { lines.push(a.join(" ")); });
+  const billingLines = () => lines.filter(l => l.startsWith("[billing]"));
+  const token = await s.signIn("CODE-A", "Ann Lee"), me = uid(s), lec = await readyLecture(s, token), courseId = s.store.lecture(lec)!.course_id;
+  const share = await shareIdOf(s, token, lec), rs = await classmates(s, 6), end = s.config.plans.term.ends[0];
+  for (const x of rs.slice(0, 4)) await s.call("GET", `/shared/${share}`, { token: x.token });
+  assert.deepEqual(billingLines(), []);
+  await s.call("GET", `/shared/${share}`, { token: rs[4].token });
+  await s.call("GET", `/shared/${share}`, { token: rs[5].token });   // the sixth: already free, nothing more to say
+  await s.call("GET", `/shared/${share}`, { token: rs[4].token });   // the fifth again: counted once
+  assert.deepEqual(billingLines(), [`[billing] course ${courseId} of student ${me} has 5 class readers this semester (the last: ${rs[4].id}): free to record until ${end}`]);
+  lines.length = 0;
+  lasting(s, 1800);
+  const second = await readyLecture(s, token, { courseId });
+  assert.deepEqual(billingLines(), [`[billing] lecture ${second} of student ${me} (course ${courseId}) counted free for its class: 1800 s`]);
+});
+
 test("class-free: readers are counted again each semester", async t => {
-  const s = setup({ realPlans: true }); t.after(() => s.close());
+  const s = semesters(t);
   const token = await s.signIn("CODE-A", "Ann Lee"), lec = await readyLecture(s, token), courseId = s.store.lecture(lec)!.course_id;
   const [e1, e2] = s.config.plans.term.ends, rs = await classmates(s, 6);
   const last = (d: string) => new Date(Date.parse(d + "T12:00:00+08:00"));
@@ -98,7 +139,7 @@ test("class-free: readers are counted again each semester", async t => {
 });
 
 test("class-free: classmates who read in one semester and come back in the next count again", async t => {
-  const s = setup({ realPlans: true }); t.after(() => s.close());
+  const s = semesters(t);
   const token = await s.signIn("CODE-A", "Ann Lee"), lec = await readyLecture(s, token), courseId = s.store.lecture(lec)!.course_id;
   const [e1, e2] = s.config.plans.term.ends, rs = await classmates(s, 5);
   const day = (d: string, plus = 0) => new Date(Date.parse(d + "T12:00:00+08:00") + plus * DAY);
@@ -116,7 +157,7 @@ test("class-free: classmates who read in one semester and come back in the next 
 });
 
 test("class-free: the shared reply is the same with and without a token, and names no readers", async t => {
-  const s = setup({ realPlans: true }); t.after(() => s.close());
+  const s = semesters(t);
   const token = await s.signIn("CODE-A", "Ann Lee"), lec = await readyLecture(s, token), share = await shareIdOf(s, token, lec), [a] = await classmates(s, 1);
   const without = await s.call("GET", `/shared/${share}`), withToken = await s.call("GET", `/shared/${share}`, { token: a.token });
   assert.equal(withToken.status, 200); assert.equal(withToken.text, without.text);
@@ -127,7 +168,7 @@ test("class-free: the shared reply is the same with and without a token, and nam
 });
 
 test("GET /home billing.classFree: each course the student shared, with readers and needed", async t => {
-  const s = setup({ realPlans: true }); t.after(() => s.close());
+  const s = semesters(t);
   const token = await s.signIn("CODE-A", "Ann Lee"), lec = await readyLecture(s, token), courseId = s.store.lecture(lec)!.course_id;
   const other = (await s.call("POST", "/courses", { token, json: { code: "MATH 1", name: "" } })).body.id;
   await readyLecture(s, token, { courseId: other });   // never shared: not listed
