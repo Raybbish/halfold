@@ -5,7 +5,7 @@
 //      background-notes.js, stuck-lecture.js, quick-record.js, lecture-page.js, live-meta.js, help-privacy.js, kept.js, limits.js, formulas.js, review-pack.js,
 //      retest.js, marks.js, ask.js and review.js
 //      (counts in EXPECT below)
-//   3. overflow5.js (no sideways scrolling at 8 widths, English and Chinese) and printcheck.js (print view)
+//   3. overflow5.js (no sideways scrolling at 10 widths, English, Traditional and Simplified Chinese) and printcheck.js (print view)
 //   4. shots5.js on the build (animations off): it only has to finish without console or page errors; the screenshots are kept
 //      for looking at and are no longer compared with reference/sidenote.html (the product was renamed Halfnote)
 // Output (screenshots, logs) goes to tests/output/.
@@ -64,7 +64,7 @@ function run(script, target, extraEnv = {}) {
     console.log(`> overflow5.js (${TARGET})`); const r = run('overflow5.js', TARGET);
     const pass = /no sideways scrolling at/.test(r.out) && /\nno page errors/.test(r.out) && r.code === 0;
     if (!pass) console.log(r.out);
-    line('overflow5.js: no sideways scrolling, 8 widths x 3 languages', pass, pass ? '' : 'see tests/output/' + TARGET + '/overflow5.log');
+    line('overflow5.js: no sideways scrolling, 10 widths x 3 languages', pass, pass ? '' : 'see tests/output/' + TARGET + '/overflow5.log');
   }
   if (want('printcheck')) {
     console.log(`> printcheck.js (${TARGET})`); const r = run('printcheck.js', TARGET);
