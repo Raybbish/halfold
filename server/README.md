@@ -205,7 +205,11 @@ R2 和每天的备份（`deploy/server/backup.sh`）可以用同一个 bucket：
 - 复习包、提问、Catch me up、存同学分享的笔记、只有课件的学习包都不算时长，也没有次数限制。写笔记失败的课不算；删课不退。
 - 学期通用到 `term.ends` 里第一个离今天至少 `term.minDays`（28）天的日期。`term.ends` 要按学校的校历填（升序）；一个都不够远时启动会警告，学期通卖不了。
 - 旧格式（有 `plans` 数组、`passes`）启动时报错。
-- **这一步还没有在卖的东西**：`POST /checkout` 学期通回 501，按小时付的开关和充值、推广码、替全班录音在后面几步接上。现在给学生时长或学期通用 `npm run plan -- give`（下面）。
+- 学期通：`POST /checkout`（`planId: "term"`）开 Stripe Checkout，一次付清，不续费。付完（webhook，或学生回来时服务器去问 Stripe）学期通到那天结束；Stripe 后台全额退款或争议输了就马上结束，部分退款不动。
+- 按小时付：先付后用，不存卡，月底不扣钱。学生在 `POST /billing/payg` 打开，`POST /billing/topup` 充 HK$20 到 HK$2000（Stripe Checkout，付完加到余额）。Stripe 后台退款会从余额减掉退的部分；退的钱已经花掉时余额可以是负数，之后免费时长用完不能开始新课，直到再充值。
+- 推广码：学生自己的码（第一次打开主页时生成）和活动码（`npm run promo`）都能在注册时填在邀请码一栏，或新账号在设置里填，送 `promo.bonusHours` 小时；学生的码让他在新用户第一堂课写好后多得 `referral.bonusHours` 小时。
+- 替全班录音：一门课的分享链接被 `classReaders`（5）个登录的同学打开或存了副本，这门课的录音到学期结束不占免费时长、不扣钱，仍算每周 15 小时。
+- 接口的实际行为见 [`API-CHANGES.md`](../API-CHANGES.md) 第 17 节。
 
 ```
 npm run plan -- list                                   每个学生：方案、学期通到哪天、余额
@@ -266,7 +270,9 @@ npm run plan -- give <邮箱|邀请码> --term-until 2027-05-28   学期通到�
 设置、方案和付款（第四阶段，`ST`）
 
 - [ ] 设置页改名字、上课语言、中文解釋默认、繁／简，刷新后还在。
-- [ ] 方案卡片：Free 和 Semester pass 两张，Free 显示 “Your plan”；Semester pass 写着到哪天。点它提示还没开卖。
+- [ ] 方案卡片：Free 和 Semester pass 两张，Free 显示 “Your plan”；Semester pass 写着到哪天（要先在 `plans.json` 的 `term.ends` 填日期）。点它在测试模式下付一次，回来后 `billing.plan` 是 `term`。
+- [ ] 充值：`POST /billing/topup` 充 HK$50，付完 `billing.payg.balance` 是 50；录一堂超出免费时长的课，余额按每小时 HK$4 减少。
+- [ ] 退款：在 Stripe Dashboard 对学期通全额退款，几秒后回到 Free；对充值退款，余额减少。
 - [ ] 免费时长：录或传一堂课后主页的 `billing.free.leftSeconds` 少了这么多；用完后新建录音的课被拒绝（402），只有课件的学习包照样能做。（省钱的试法：先把 `plans.json` 里 `free.weeklyHours` 临时改成 0.05 再重启，试完改回。）
 - [ ] 现场录到免费时长快用完：录音页提示还剩几分钟；用完时再提示一次，录音照样继续，结束后笔记是全部的。
 - [ ] `npm run plan -- give <学生> --term-until <日期>`：主页 `billing.plan` 是 `term`，设置页 Semester pass 显示 “Your plan”，录的课不扣免费时长。
@@ -317,7 +323,6 @@ test/fixtures/     Chrome 录下的真实分段（webm 和 MP4），见其中的
 - FPS、PayMe 付款：Stripe 不支持，要另接 Airwallex 或 PayMe for Business。现在可以收转账后用 `npm run plan -- give` 手动开通。
 - Google 登录、学校单点登录。
 - 方案卡片的中文：后端不知道学生的界面语言。
-- 设置页上“Your plan”那张卡片没有按钮：想在到期前再买同一张（比如再买一个月），现在要选同一方案的另一张卡片。服务器已经接受同一张卡片（天数接在后面），等定价页重做时在前端加一个按钮即可。
 - 服务器端的退出登录：前端的 Sign out 只清本机；token 90 天不用自动失效。
 - 首页的本周统计（`week`）：学习进度和测验分数已经存了，但“本周”“已掌握的闪卡”“平均分”怎么算还没定，不给时前端不显示这一栏。
 - 分享页的录音（4.3）：默认不带，要带是产品和合规上的决定。

@@ -779,7 +779,9 @@ webhook 用到：`checkout.session.completed`、`checkout.session.async_payment_
 
 # 按每周时长收费
 
-日期：2026-11-29。设计和规则全文：`docs/superpowers/specs/2026-11-29-billing-design.md`（中文，以它为准）；实现计划：`docs/superpowers/plans/2026-11-29-billing.md`。这一节只记服务器现在做到哪一步、和以前哪里不同。
+日期：2026-11-29。设计和规则全文：`docs/superpowers/specs/2026-11-29-billing-design.md`（中文，以它为准）；实现计划：`docs/superpowers/plans/2026-11-29-billing.md`；接口的实际行为见 `API-CHANGES.md` 第 17 节。这一节只记服务器怎么做的、和以前哪里不同。
+
+**这一节代替**：第四阶段的“方案和额度”（Free/Plus、每月几堂课、每天现场几分钟、每月复习包、Plus 档）和“方案和付款”里讲订阅的部分；“一次付清和退款”里的卡片（`plus-month`、`plus-semester`）、`passes` 表、按退回比例扣天数。照旧的：登录；Stripe 一次付清、webhook 验签名、“不只靠 webhook”、新 Checkout 关掉旧的；退款和争议的“同一事件只算一次”的做法（现在用在余额和学期通上）。
 
 ## 代替了什么
 
@@ -793,18 +795,22 @@ webhook 用到：`checkout.session.completed`、`checkout.session.async_payment_
 - **记账**：`pipeline.ts` 读出录音长度（`setDuration`）之后调 `Billing.counted`，按这堂课录音到手的那一周、那个月（`media_at`：现场录是开始录的时间，上传是文件传完，链接是贴上链接），用同周同月**其他**课已经用掉的，分成免费、推广、付费（扣余额，按分四舍五入，到月封顶为止）、欠下周（`meter.ts split`），写进 `usage`（扣的钱同时是 `money` 里一行）。同一堂课再算一次（长度变了、重试）只改它自己那一行。写笔记失败（`setFailed`）删掉这一行，钱回来；删课不删。复制的分享笔记、只有课件的学习包不算；学习包补了录音，从那时起按上传算。去重复用（`reused_from`）的课照算。
 - **什么时候拦**（`Billing.checkStart`）：`POST /lectures` 的 `record`、`tab`、`upload`、`link`，以及文件传完（`POST /lectures/:id/recording`，包括学习包补录音）、贴上链接（`POST /lectures/:id/link`）时。免费方案 `free.leftSeconds` 用完回 402 `free_quota`；按小时付免费、推广用完、余额为 0 且本月没到封顶回 402 `balance_empty`；学期通、按小时付本周已录满 `paid.weeklyHours` 回 429 `weekly_cap`。“已用”包括正在录、正在写笔记还没记账的课（`live_audio` 或客户端给的长度）。错误回复 `{ message, reason }`（`http/errors.ts`）。
 - **现场录**：分段到时，`Billing.liveLimit` 算这堂课还能录多少秒才碰到限制（免费时长 / 余额 / 每周上限）；剩 5 分钟和用完时各发一条提示（`live_limit` 1、3），都说这堂课照样录完，用完那条说多出来的怎么算。**不再因为时长停录**；`live_limit` 2 只剩超过 `MAX_UPLOAD_MB` 停录（回 410）。
-- **`GET /home` 的 `billing`**（INTEGRATION 3.6，`src/types.ts BillingView`）：按小时付和学期通的数字从 `billing_state`、`money` 读；`classFree` 给 `[]`、`referral` 给 `null`，`promo.applied` 读 `billing_state.promo_used`。旧的 `usage` 留着给现在的设置页：`minutesToday` 照算，`minutesLimit` 1440，不给 `lecturesThisMonth`、`lecturesLimit`，`audioDays` 只在不付费时给。
-- **`GET /plans`** 两张卡片 Free、Semester pass（`current` 学期通时是 `term`，否则 `free`）；**`POST /checkout`** `term` 暂时回 501 “Semester passes are not on sale yet.”，其他 404。
+- **`GET /home` 的 `billing`**（INTEGRATION 3.6，`src/types.ts BillingView`，`Billing.view`）：每个字段的意思见 API-CHANGES 第 17 节。`classFree` 是学生分享过的课程各一项，读者数按当前学期数；`referral` 的 `earned`、`sharePct` 是 0（不分钱）；`payg.cardLast4` 永远 `""`。旧的 `usage` 留着给现在的设置页：`minutesToday` 照算，`minutesLimit` 1440，不给 `lecturesThisMonth`、`lecturesLimit`，`audioDays` 只在不付费时给。
+- **`GET /plans`** 两张卡片 Free、Semester pass（`current` 学期通时是 `term`，否则 `free`）；**`POST /checkout`** 只认 `term`（`Billing.buyTerm`），其他 404。结束日是 `plans.json term.ends` 里第一个离今天至少 `term.minDays` 天的学期最后一天，写在 `checkouts.plan` 里，付款前改了文件也不变。
+- **按小时付**（`setPayg`、`topUp`）：先付后用，不存卡、月底不扣。`/billing/payg` 开关；`/billing/topup` 开 Checkout（`kind: "topup"`，金额存成分），付完 `credit` 加余额，开着按小时付。余额只有退款才会为负。
+- **付款和退款**（`applyCheckout`、`moneyBack`、`takeBack`）：同一个 Checkout 只处理一次（`checkouts.status` 离开 `open` 和进账同一个事务）；充值退款按 `checkouts.returned` 记已退的比例，只扣新退的；学期通全额退款或争议输了马上结束（`term_until` 设为现在），部分退款不动；还没记上的付款（漏了 webhook）被退款时先用付款 id 向 Stripe 查，记上再扣。
+- **推广码**（`promo.ts`）：学生的推广码（`referralCode`，第一次读时生成）和 `promo_codes` 表里的活动码（`npm run promo`）；`POST /billing/promo` 给已有的新账号，`POST /session` 的 `inviteCode` 给新注册的邮箱，用掉码（`bonus` 表每个来源只记一次）。推荐人的 1 小时在新用户第一堂算时长的课写好笔记后给（`noted`）。
+- **替全班录音**（`classFree`、`readerCame`）：`GET /shared/:id` 和 `POST /shared/:id/save` 带有效 token 时记读者（`class_readers`，每个账号每门课每个学期一次）；够 `classReaders` 个，这门课的录音到学期最后一天不占免费时长和余额，仍算每周上限。分享页的回复不变。
 - **录音保留**（`audio.ts keptUntil`）：付费期间（学期通有效、或按小时付开着）一直保留；免费的保留 `free.audioDays` 天，从课那天、计划开始那天（`plans_since`）、付费最近一次结束那天（`Billing.paidEnd`：过了的 `term_until`、`payg_off_at` 里较晚的）里最晚的算起。
 - **`npm run plan`**：`list`、`show`（本周已录和免费剩余、本月付费秒数和金额、推广时长、学期通买了几天和录了多久）、`give --hours N`（推广时长）、`give --term-until YYYY-MM-DD`（学期通到那天结束；`term_until` 存的是那天结束的时刻，即下一天香港 0 点）。
 
 ## 还没做（后面几步）
 
-学期通的 Checkout 和退款；按小时付的开关（`/billing/payg`）、充值（`/billing/topup`）和退款；推广码（`/billing/promo`、用推广码注册、推荐人的奖励）；替全班录音（`classFree`）。webhook 的骨架（`applyCheckout`、`moneyBack`）还在，现在付完的 Checkout 只记日志（没有在卖的东西）。
+已经做完，不再列。要在 Stripe 测试模式里真的走一遍的三件事（充值、学期通、退款）还没有做：自动测试用的是假 Stripe。`earned`、`sharePct`（分钱）不做。
 
 ## 测试
 
-`billing.test.ts` 整个重写：`GET /home` 的 `billing`；免费时长分给几堂课、欠下周、下周扣掉；用完 402（四种来源）、学习包不拦；失败不算、重试再算；删课照算；周日深夜开始的现场课算在那一周；上传按文件到手的那一周；空课传文件时再查；正在录的课算进去；复制和学习包不算、补录音算；去重复用照算；推广时长在免费之后、周一不清零；付费每周 15 小时（学期通和按小时付）；没有每月几堂、每天分钟、每月复习包；`GET /plans` 和 `POST /checkout`；录音保留；`plans.json`。`live.test.ts`：免费时长、余额、每周上限快到和用完的提示，用完照样收分段。其他测试里依赖旧方案的断言换成新规则（`contract`、`retest`、`slides-pack`、`links`、`dedupe`、`playback`、`r2`、`stripe-flow`、`payments`）。前端 `tests/limits.js` 换成新的回复：402 的弹窗、没有每月几堂、两张卡片。
+服务器：`billing.test.ts`（`GET /home` 的 `billing`；免费时长分给几堂课、欠下周、下周扣掉；用完 402（四种来源）、学习包不拦；失败不算、重试再算；删课照算；周日深夜开始的现场课算在那一周；上传按文件到手的那一周；正在录的课算进去；复制和学习包不算、补录音算；去重复用照算；每周 15 小时；学期通的买、付、再买 409、退款、结束；按小时付的开关、充值、扣钱、封顶、余额扣到 0、退款；`GET /plans`；录音保留；`plans.json`）、`meter.test.ts`（分账和记账的表）、`promo.test.ts`（推广码和活动码、推荐人的 1 小时）、`class-free.test.ts`（读者怎么数、每学期重数、分享页不露读者）、`live.test.ts`（现场录的提示，用完照样收分段）、`stripe-flow.test.ts`（对着假 Stripe 服务器走完学期通和充值的付款、退款、争议）。其他测试里依赖旧方案的断言换成新规则。前端 `tests/limits.js` 换成新的回复：402 的弹窗、没有每月几堂、两张卡片。
 
 # 课上标记、向课堂提问、跨课复习（2026-11-24）
 
