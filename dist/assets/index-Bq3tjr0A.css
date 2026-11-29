@@ -547,4 +547,7 @@ body:has(.player) .mock-pill{bottom:92px}
   .note{break-inside:avoid}
   .slide{break-after:avoid}
   details{break-inside:avoid}
+  /* ours: a review pack prints its mock exam with the answers; a point opened from a search prints plain */
+  .pk details>*{display:block}
+  .note.found .say{background:none;box-shadow:none}
 }
