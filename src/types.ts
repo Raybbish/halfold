@@ -48,7 +48,7 @@ export interface Home {
 
 /* GET /home billing (the designer's INTEGRATION.md 3.6): every number worked out by the server. Seconds; money in units
    of the currency, to one decimal place; dates YYYY-MM-DD in Hong Kong time.
-   free.leftSeconds: free time left this week (after what was owed from last week), promo time included; at 0 or less a
+   free.leftSeconds: free time left this week (after what was owed from last week), promo time included; at 0 a
    new lecture that records is refused. paid: the weekly ceiling of paid plans and this week's use (every lecture that
    records). payg.method: "balance" while pay as you go is on, else null. term.endsOn: the last day of a pass bought now
    (or of the student's own pass), null when none is for sale. classFree: courses whose class reads the student's notes. */
