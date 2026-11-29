@@ -46,7 +46,7 @@ export function sharedRoutes(deps: Deps) {
 }
 
 export function libraryRoutes(deps: Deps) {
-  const { config, store, files, jobs, live, packs, billing } = deps;
+  const { config, store, files, jobs, live, packs } = deps;
   const r = new Hono<AppEnv>();
   const mine = (c: Context<AppEnv>) => store.userLecture(c.get("user").id, c.req.param("id")!) ?? fail(404, "This lecture does not exist.");
   const myCourse = (c: Context<AppEnv>) => store.course(c.get("user").id, c.req.param("id")!) ?? fail(404, "This course does not exist.");
@@ -213,12 +213,10 @@ export function libraryRoutes(deps: Deps) {
       exam: mixQuiz(pack.exam)
     });
   });
-  /* Starts making the pack (again), unless it is being made. -> {status} */
+  /* Starts making the pack (again), unless it is being made. -> {status}. Not limited: review packs use no recording
+     time (billing by weekly free time, 2026-11-29). */
   r.post("/courses/:id/review-pack", c => {
     const course = myCourse(c);
-    /* A new pack made from notes counts against the plan's review packs a month (plans.json). Asking again while one is
-       being made, or for a course with no notes yet (an empty pack), does not. */
-    if (store.pack(course.id)?.status !== "processing" && notedLectures(store, course.id).length) billing.checkPack(c.get("user").id);
     packs.start(course.id);
     return c.json({ status: store.pack(course.id)?.status === "ready" ? "ready" : "processing" });
   });

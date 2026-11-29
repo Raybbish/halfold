@@ -131,13 +131,16 @@ test("deleted while downloading: the download stops and nothing is left", async 
   assert.deepEqual(tempFiles(s), []);
 });
 
-test("a link lecture counts toward the lectures a month", async t => {
-  const s = setup({ plans: p => { p.plans[0].lecturesPerMonth = 1; } }); t.after(() => s.close());
+test("a link lecture counts toward the week's free time, in the week the link was pasted", async t => {
+  const s = setup({ plans: p => { p.free.weeklyHours = 600 / 3600; } }); t.after(() => s.close());
   const token = await s.signIn();
-  await linkLecture(s, token);
+  const id = await linkLecture(s, token);
+  assert.ok(Math.abs(Date.parse(s.store.lecture(id)!.media_at!) - Date.now()) < 60_000);
+  await finish(s, token, id); await s.pipeline.idle();
+  assert.equal(s.store.usage(id)!.seconds, 600);
   const course = (await s.call("POST", "/courses", { token, json: { code: "ECON 2001" } })).body;
   const r = await s.call("POST", "/lectures", { token, json: { courseId: course.id, title: "Another", language: "en", source: "link" } });
-  assert.equal(r.status, 429);
+  assert.equal(r.status, 402); assert.equal(r.body.reason, "free_quota");
 });
 
 test("a shared link lecture: the public page and a classmate's saved copy do not carry the pasted link", async t => {

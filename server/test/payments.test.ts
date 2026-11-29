@@ -1,17 +1,15 @@
 /* The requests sent to Stripe and Resend (phase 4), and how their replies are read, against a local fake server; the
-   webhook signature; refusing a live Stripe key; and checking plans.json. Nothing here reaches the real services. The
-   whole payment flow, through the routes and against a fake Stripe that keeps state, is in stripe-flow.test.ts. */
+   webhook signature; and refusing a live Stripe key. Nothing here reaches the real services. The whole payment flow,
+   through the routes and against a fake Stripe that keeps state, is in stripe-flow.test.ts; plans.json is checked in
+   billing.test.ts. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import fs from "node:fs";
-import path from "node:path";
 import { createHmac } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { StripePayments, createPayments, formBody, readCharge, readDispute, verifySignature } from "../src/pay/stripe";
 import { ResendMailer, codeMail, createMailer } from "../src/mail";
-import { PlanBookSchema, cards, money, readPlans } from "../src/plans";
-import { SERVER_DIR, loadConfig } from "../src/config";
+import { loadConfig } from "../src/config";
 
 interface Seen { method: string; url: string; headers: http.IncomingHttpHeaders; body: string }
 async function fakeServer(reply: (req: Seen) => { status?: number; body: unknown }) {
@@ -124,26 +122,4 @@ test("Resend: the sign-in email as JSON with the key; an error says what Resend 
   await assert.rejects(m.send(codeMail("bad@x.edu", "1", 10)), /Resend 422: .*not verified/);
   assert.equal(createMailer(loadConfig({})).provider, "console");
   assert.equal(createMailer(loadConfig({ RESEND_API_KEY: "re_1" })).provider, "resend");
-});
-
-test("plans.json: the committed file is valid; a broken one, or one written before one-time payments, says what is wrong", () => {
-  const book = readPlans(fs.readFileSync(path.join(SERVER_DIR, "plans.json"), "utf8"));
-  assert.deepEqual(cards(book).map(c => [c.id, c.kind]), [["free", "free"], ["plus-month", "pass"], ["plus-semester", "pass"]]);
-  assert.equal(money("HKD", 98), "HK$98"); assert.equal(money("hkd", 12.5), "HK$12.50"); assert.equal(money("JPY", 500), "500 JPY");
-  const ok = { currency: "HKD", plans: [{ id: "free", name: "Free", dailyLiveMinutes: 60, lecturesPerMonth: 2, packsPerMonth: 0, audioDays: 7 }] };
-  assert.ok(PlanBookSchema.safeParse(ok).success);
-  const pass = { id: "x-week", name: "X for a week", price: 30, days: 7 };
-  const paidFirst = { ...ok, plans: [{ ...ok.plans[0], passes: [pass] }] };
-  assert.throws(() => readPlans(JSON.stringify(paidFirst)), /the first plan is the free one/);
-  const noPrice = { ...ok, plans: [ok.plans[0], { ...ok.plans[0], id: "plus" }] };
-  assert.throws(() => readPlans(JSON.stringify(noPrice)), /plans\.1: a plan after the first needs at least one pass/);
-  assert.throws(() => readPlans(JSON.stringify({ ...ok, plans: [ok.plans[0], { ...ok.plans[0], id: "plus", passes: [] }] })), /needs at least one pass/);
-  const twice = { ...ok, plans: [ok.plans[0], { ...ok.plans[0], id: "plus", passes: [pass, { ...pass, id: "free" }] }] };
-  assert.throws(() => readPlans(JSON.stringify(twice)), /ids must all be different/);
-  assert.ok(readPlans(JSON.stringify({ ...ok, plans: [ok.plans[0], { ...ok.plans[0], id: "plus", passes: [pass] }] })));
-  /* The format before 2026-11-24: a monthly price was a subscription. */
-  assert.throws(() => readPlans(JSON.stringify({ ...ok, plans: [ok.plans[0], { ...ok.plans[0], id: "plus", monthly: 98 }] }), "old.json"), /^Error: old\.json: plan "plus": "monthly" is gone: payments are one-time now/);
-  assert.throws(() => readPlans(JSON.stringify({ ...ok, plans: [ok.plans[0], { ...ok.plans[0], id: "plus", pass }] })), /"pass" is now a list, "passes"/);
-  assert.throws(() => readPlans("{", "x.json"), /x\.json is not valid JSON/);
-  assert.throws(() => loadConfig({ PLANS_FILE: "missing-plans.json" }), /ENOENT/);
 });

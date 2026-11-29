@@ -67,8 +67,8 @@ test("the same file uploaded by another student: the transcript and the notes as
   assert.deepEqual(points(s.store.detail(b)!), ["Ben's words.", MODEL_POINTS[1]]);
   assert.equal((await s.call("GET", `/lectures/${a}`, { token: ben })).status, 404, "Ben still cannot open Ann's lecture");
 
-  /* It counts as one of Ben's lectures this month, as any other (the quota rules are not decided). */
-  assert.equal(s.store.lecturesUsed(benId, "2000-01-01T00:00:00.000Z"), 1);
+  /* It counts in Ben's recording time, as any other: his lecture used this much recording. */
+  assert.deepEqual([s.store.usage(b)!.user_id, s.store.usage(b)!.seconds], [benId, 600]);
   /* npm run costs: one class, two recordings, one merged. */
   assert.deepEqual(recordings(s), [[a, a, "file", "none"], [b, a, "file", "notes"]]);
   assert.deepEqual(classStats(s.store.classRecordings()), { lectures: 2, matchable: 2, merged: 1, notesCopied: 1, classes: 1, sizes: [[2, 1]] });

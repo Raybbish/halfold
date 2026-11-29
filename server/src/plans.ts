@@ -1,72 +1,64 @@
-/* Plans and what each one allows: server/plans.json (or the file PLANS_FILE names), read once at start.
-   The first plan is the free one: no price. Every other plan has one or more passes: paid once for a number of days,
-   never renewed (the handoff of 2026-11-23: one-time payments only). Each pass is one card on the settings page; every
-   pass of a plan gives that plan's limits. Prices are in whole units of `currency` (98 = HK$98). A limit of null means
-   no limit. See DESIGN.md (第四阶段, and 一次付清和退款). */
+/* What recording costs: server/plans.json (or the file PLANS_FILE names), read once at start. The rules are in
+   docs/superpowers/specs/2026-11-29-billing-design.md (规则, 配置): free recording time every week (free.weeklyHours,
+   back to full on Monday), then pay as you go from a prepaid balance (payg, per hour, at most monthlyCap a month), or a
+   semester pass paid once (term) that runs to the first of term.ends at least term.minDays away. Paid plans stop at
+   paid.weeklyHours a week. Money is in whole units of `currency` (398 = HK$398); hours may be fractional. */
 import fs from "node:fs";
 import { z } from "zod";
+import { addDays } from "./time";
 
-const id = z.string().regex(/^[A-Za-z0-9_-]+$/);   // INTEGRATION.md section 1: plan ids are letters, digits, _ and -
-const limit = z.number().int().nonnegative().nullable();
-const PassSchema = z.strictObject({ id, name: z.string().min(1).max(40), price: z.number().positive(), days: z.number().int().positive() });
+const hours = z.number().finite().nonnegative();
+const amount = z.number().finite().positive();
+const whole = z.number().int().positive();
+/* A real date ("2026-02-30" is not one). */
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(d => { const t = Date.parse(d + "T00:00:00Z"); return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === d; }, "not a date");
 
-const TierSchema = z.strictObject({
-  id, name: z.string().min(1).max(40),
-  dailyLiveMinutes: z.number().int().nonnegative(),   // live recording (record, tab) a day; uploads are not counted
-  lecturesPerMonth: limit,                            // lectures that get notes, recorded or uploaded; saved copies of shared notes are free
-  packsPerMonth: limit,                               // review packs made
-  audioDays: z.number().int().positive().nullable(),  // how long recordings are kept; null = for good
-  passes: z.array(PassSchema).optional()              // what a student can buy of this plan, each paid once
+export const PriceBookSchema = z.strictObject({
+  currency: z.string().regex(/^[A-Za-z]{3}$/),
+  free: z.strictObject({ weeklyHours: hours, audioDays: whole.nullable() }),   // audioDays: how long a free student's recordings are kept; null = for good
+  payg: z.strictObject({ ratePerHour: amount, monthlyCap: amount, topUpOptions: z.array(whole).min(1), minTopUp: whole, maxTopUp: whole })
+    .superRefine((p, ctx) => {
+      if (p.minTopUp > p.maxTopUp) ctx.addIssue({ code: "custom", path: ["minTopUp"], message: "minTopUp is more than maxTopUp" });
+      p.topUpOptions.forEach((n, i) => { if (n < p.minTopUp || n > p.maxTopUp) ctx.addIssue({ code: "custom", path: ["topUpOptions", i], message: "not between minTopUp and maxTopUp" }); });
+    }),
+  paid: z.strictObject({ weeklyHours: z.number().finite().positive() }),
+  /* ends: the last day of each semester, as the school's calendar has it. */
+  term: z.strictObject({ price: amount, ends: z.array(day).refine(e => e.every((d, i) => i === 0 || d > e[i - 1]), "the last days must be in order, earliest first, each once"), minDays: z.number().int().nonnegative() }),
+  promo: z.strictObject({ bonusHours: hours, newAccountDays: whole }),
+  referral: z.strictObject({ bonusHours: hours }),
+  classReaders: whole
 });
+export type PriceBook = z.infer<typeof PriceBookSchema>;
 
-export const PlanBookSchema = z.strictObject({ currency: z.string().regex(/^[A-Za-z]{3}$/), plans: z.array(TierSchema).min(1) })
-  .superRefine((b, ctx) => {
-    if (b.plans[0].passes?.length) ctx.addIssue({ code: "custom", message: "the first plan is the free one: give it no passes" });
-    b.plans.slice(1).forEach((p, i) => { if (!p.passes?.length) ctx.addIssue({ code: "custom", path: ["plans", i + 1], message: "a plan after the first needs at least one pass" }); });
-    const ids = b.plans.flatMap(p => [p.id, ...(p.passes || []).map(x => x.id)]);
-    if (new Set(ids).size !== ids.length) ctx.addIssue({ code: "custom", message: "plan and pass ids must all be different" });
-  });
-
-export type Tier = z.infer<typeof TierSchema>;
-export type Pass = z.infer<typeof PassSchema>;
-export type PlanBook = z.infer<typeof PlanBookSchema>;
-/* A card on the settings page: the free plan, or a pass of a paid plan. */
-export type Card = { id: string; tier: Tier; kind: "free" } | { id: string; tier: Tier; kind: "pass"; pass: Pass };
-
-/* The keys of plans.json before one-time payments (2026-11-24): a monthly price was a subscription that renewed. */
-function retiredKeys(raw: unknown) {
-  const plans = (raw as { plans?: unknown })?.plans;
-  if (!Array.isArray(plans)) return;
-  for (const p of plans) {
-    if (p && typeof p === "object" && "monthly" in p) throw new Error(`plan "${(p as { id?: string }).id}": "monthly" is gone: payments are one-time now. Give the plan a pass instead, e.g. "passes": [{ "id": "plus-month", "name": "Plus for a month", "price": 98, "days": 30 }]`);
-    if (p && typeof p === "object" && "pass" in p) throw new Error(`plan "${(p as { id?: string }).id}": "pass" is now a list, "passes": [{ "id", "name", "price", "days" }]`);
-  }
-}
-
-export function readPlans(text: string, where = "plans.json"): PlanBook {
+export function readPlans(text: string, where = "plans.json"): PriceBook {
   let raw: unknown;
   try { raw = JSON.parse(text); } catch (e) { throw new Error(`${where} is not valid JSON: ${(e as Error).message}`); }
-  try { retiredKeys(raw); } catch (e) { throw new Error(`${where}: ${(e as Error).message}`); }
-  const r = PlanBookSchema.safeParse(raw);
+  /* The format before 2026-11-29: plans with monthly limits and passes. Refused rather than read as something else. */
+  if (raw && typeof raw === "object" && Array.isArray((raw as { plans?: unknown }).plans))
+    throw new Error(`${where}: the format changed on 2026-11-29: plans and passes are replaced by weekly free time, pay as you go and the semester pass ("free", "payg", "paid", "term", "promo", "referral", "classReaders"). See the 配置 section of docs/superpowers/specs/2026-11-29-billing-design.md, or copy server/plans.json from the repository.`);
+  const r = PriceBookSchema.safeParse(raw);
   if (!r.success) throw new Error(`${where}: ${r.error.issues.map(i => (i.path.length ? i.path.join(".") + ": " : "") + i.message).join("; ")}`);
   return r.data;
 }
 export const loadPlans = (file: string) => readPlans(fs.readFileSync(file, "utf8"), file);
 
-export const freeTier = (b: PlanBook) => b.plans[0];
-export const tierById = (b: PlanBook, tierId: string) => b.plans.find(p => p.id === tierId);
-export function cards(b: PlanBook): Card[] {
-  return b.plans.flatMap((tier, i): Card[] => i === 0 ? [{ id: tier.id, tier, kind: "free" }]
-    : (tier.passes || []).map(pass => ({ id: pass.id, tier, kind: "pass" as const, pass })));
+/* The last day of a semester pass bought on `today`: the first semester end at least minDays away, so a pass bought in
+   the last weeks of a semester runs to the end of the next one. null: no such date, and the pass is not sold. */
+export function termEndsOn(b: PriceBook, today: string): string | null {
+  const from = addDays(today, b.term.minDays);
+  return b.term.ends.find(d => d >= from) ?? null;
 }
-export const cardById = (b: PlanBook, cardId: string) => cards(b).find(c => c.id === cardId);
-/* The next plan up, to name in a "limit reached" message; undefined for the top plan. */
-export const nextTier = (b: PlanBook, t: Tier) => b.plans[b.plans.findIndex(p => p.id === t.id) + 1];
+/* The semester a day falls in: it ends on the first semester end on or after the day, and starts after the end before
+   that (start null for the first semester listed). null after the last end listed. */
+export function semesterOf(b: PriceBook, day: string): { start: string | null; end: string } | null {
+  const i = b.term.ends.findIndex(d => d >= day);
+  return i < 0 ? null : { start: i > 0 ? b.term.ends[i - 1] : null, end: b.term.ends[i] };
+}
 
 const SYMBOL: Record<string, string> = { HKD: "HK$", USD: "US$", CNY: "¥", SGD: "S$", TWD: "NT$", GBP: "£", EUR: "€" };
+/* What the front end puts before an amount ("HK$"); a currency without a symbol here is shown by its code. */
+export const symbol = (currency: string) => SYMBOL[currency.toUpperCase()] ?? currency.toUpperCase();
 export function money(currency: string, amount: number) {
   const c = currency.toUpperCase(), n = Number.isInteger(amount) ? String(amount) : amount.toFixed(2);
   return SYMBOL[c] ? SYMBOL[c] + n : `${n} ${c}`;
 }
-/* Stripe takes amounts in the smallest unit: cents for HKD. (Currencies without one, such as JPY, are not handled.) */
-export const minorUnits = (amount: number) => Math.round(amount * 100);

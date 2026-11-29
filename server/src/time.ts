@@ -38,6 +38,12 @@ export function monthOf(at: Date, timeZone: string) {
   return { start: startOfDay(first, timeZone), next };
 }
 
+/* "YYYY-MM-DD" plus days. */
+export function addDays(ymd: string, days: number) {
+  const d = new Date(ymd + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
 /* "1 Dec" for a "YYYY-MM-DD"; with the year ("14 Dec 2026") when asked. */
 export function shortDate(ymd: string, withYear = false) {
   return new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short", ...(withYear ? { year: "numeric" } : {}) }).format(new Date(ymd + "T00:00:00Z"));

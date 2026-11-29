@@ -28,7 +28,9 @@ export interface Lecture {
 export interface Upcoming { date: string; kind: string; text: string; course: string; lecture: string | null; t: number | null; id?: string }
 export interface Week { lectures: number; known: number; quiz: number; days?: number[] }
 export interface Settings { classLanguage: string; zhDefault: boolean; zhScript?: ZhScript }
-/* lecturesThisMonth / lecturesLimit: lectures counted this month and the plan's limit; missing when the plan has none. */
+/* lecturesThisMonth / lecturesLimit: lectures counted this month and the plan's limit; missing when the plan has none.
+   Our server no longer sends them (billing by weekly free time, 2026-11-29: see billing) and gives minutesLimit 1440,
+   a whole day, so nothing is refused by it. */
 export interface Usage { minutesToday: number; minutesLimit: number; audioDays?: number; lecturesThisMonth?: number; lecturesLimit?: number }
 export interface Home {
   user: User;
@@ -41,6 +43,26 @@ export interface Home {
   today?: string;
   reviewCount?: number;      // flashcards not marked as known yet, in all the student's lectures (Review in the sidebar)
   schoolGuess?: SchoolGuess;   // the school the email address points to, while the student has not saved one
+  billing?: BillingView;       // the student's plan and recording time (INTEGRATION.md 3.6); left out by a server without it
+}
+
+/* GET /home billing (the designer's INTEGRATION.md 3.6): every number worked out by the server. Seconds; money in units
+   of the currency, to one decimal place; dates YYYY-MM-DD in Hong Kong time.
+   free.leftSeconds: free time left this week (after what was owed from last week), promo time included; at 0 or less a
+   new lecture that records is refused. paid: the weekly ceiling of paid plans and this week's use (every lecture that
+   records). payg.method: "balance" while pay as you go is on, else null. term.endsOn: the last day of a pass bought now
+   (or of the student's own pass), null when none is for sale. classFree: courses whose class reads the student's notes. */
+export interface BillingView {
+  plan: "free" | "payg" | "term"; currency: string;
+  free: { weeklySeconds: number; leftSeconds: number; bonusSeconds: number; resetsOn: string };
+  paid: { weeklySeconds: number; usedSeconds: number };
+  payg: { ratePerHour: number; monthlyCap: number; monthSeconds: number; monthAmount: number; billOn: string;
+          method: "balance" | null; cardLast4: string; balance: number; topUpOptions: number[] };
+  term: { price: number; endsOn: string | null };
+  classReaders: number;
+  classFree: { courseId: string; code: string; readers: number; needed: number; free: boolean }[];
+  promo: { applied: string | null; bonusSeconds: number };
+  referral: { code: string; signups: number; paid: number; earned: number; sharePct: number; bonusSecondsPerSignup: number } | null;
 }
 
 /* The student's profile and the two consents (handoff of 2026-11-23, item 4; the designers' draft of 2026-11-24; API-CHANGES.md

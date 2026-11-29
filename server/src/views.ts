@@ -20,8 +20,9 @@ export function lectureView(l: LectureRow, timeZone: string, now = new Date()): 
   };
 }
 
-/* Seconds of live recording (record, tab) in the lectures the student started today, for the daily limit. Uploads do not
-   count. A recording in progress counts the audio received so far; a finished one its real length. */
+/* Seconds of live recording (record, tab) in the lectures the student started today (GET /home usage.minutesToday; no
+   longer a limit). Uploads do not count. A recording in progress counts the audio received so far; a finished one its
+   real length. */
 export function liveSecondsToday(store: Store, userId: string, timeZone: string, now = new Date()) {
   const today = localDate(now, timeZone), since = new Date(now.getTime() - 36 * 3600 * 1000).toISOString();
   return store.liveLecturesSince(userId, since).filter(l => localDate(new Date(l.created_at), timeZone) === today)
@@ -36,8 +37,11 @@ export function upcomingView(u: UpcomingRow): Upcoming {
   return { date: u.date, kind: u.kind, text: u.text, course: u.course_code, lecture: u.lecture_id, t: u.t, ...(u.id ? { id: u.id } : {}) };
 }
 
+/* usage is kept for the settings page of the front end that has no plan page yet: minutesLimit is a whole day, so nothing
+   is refused by it; audioDays only while the student does not pay (recordings are kept for good while they do). */
 export function homeView(d: { store: Store; config: Config; billing: Billing }, user: UserRow, now = new Date()): Home {
-  const { store, config } = d, today = localDate(now, config.timezone), tier = d.billing.entitlement(user.id, now).tier, lectures = d.billing.lectureUsage(user.id, now);
+  const { store, config } = d, today = localDate(now, config.timezone), keep = config.plans.free.audioDays;
+  const paying = d.billing.planOf(user.id, now) !== "free";
   const profile = store.profile(user.id), guess = profile?.school ? null : schoolGuess(user.email);
   return {
     user: { name: user.name, ...userProfile(profile) },   // the profile and consents (profile.ts, API-CHANGES.md 14)
@@ -45,10 +49,9 @@ export function homeView(d: { store: Store; config: Config; billing: Billing }, 
     lectures: store.lectures(user.id).map(l => lectureView(l, config.timezone, now)),
     upcoming: store.upcoming(user.id, today).map(upcomingView),
     settings: { classLanguage: user.class_language, zhDefault: !!user.zh_default, ...(user.zh_script === "hant" || user.zh_script === "hans" ? { zhScript: user.zh_script } : {}) },
-    usage: { minutesToday: liveMinutesToday(store, user.id, config.timezone, now), minutesLimit: tier.dailyLiveMinutes,
-      ...(tier.audioDays !== null ? { audioDays: tier.audioDays } : {}),
-      ...(lectures ? { lecturesThisMonth: lectures.used, lecturesLimit: lectures.limit } : {}) },
+    usage: { minutesToday: liveMinutesToday(store, user.id, config.timezone, now), minutesLimit: 1440, ...(paying || keep === null ? {} : { audioDays: keep }) },
     today, reviewCount: store.reviewCards(user.id).length,
-    ...(guess ? { schoolGuess: guess } : {})
+    ...(guess ? { schoolGuess: guess } : {}),
+    billing: d.billing.view(user.id, now)
   };
 }

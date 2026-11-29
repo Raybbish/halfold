@@ -1,5 +1,5 @@
 /* A study pack made from a slide deck alone, with no recording (source "slides", notes/slidesPack.ts): created without
-   counting against the month's lectures, the PDF read, the pack written with no times, alerts, transcript or "off"
+   using the week's free recording time, the PDF read, the pack written with no times, alerts, transcript or "off"
    points; a pack that cannot be written keeps its file; a recording added later turns it into an upload whose notes
    are written again with the slides. */
 import { test } from "node:test";
@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { HomeSchema, LectureReplySchema, LectureSchema } from "../src/shapes";
 import { packInput, packPrompt, readPack } from "../src/notes/pack";
 import { slidesPackPrompt } from "../src/notes/slidesPack";
-import { FAKE_AUDIO, fileForm, setup, uploadedLecture, type TestServer } from "./helpers";
+import { FAKE_AUDIO, fileForm, readyLecture, setup, type TestServer } from "./helpers";
 
 const pdf = () => fileForm("%PDF-1.4 fake", "week10-slides.pdf");
 const recording = () => fileForm(FAKE_AUDIO + "-bytes", "week10.mp3");
@@ -26,10 +26,12 @@ async function slidesLecture(s: TestServer, token: string, o: { finish?: boolean
   return { id, courseId: course.id as string };
 }
 const lectureReply = async (s: TestServer, token: string, id: string) => LectureReplySchema.parse((await s.call("GET", `/lectures/${id}`, { token })).body);
-const usage = async (s: TestServer, token: string) => HomeSchema.parse((await s.call("GET", "/home", { token })).body).usage!;
+const freeLeft = async (s: TestServer, token: string) => HomeSchema.parse((await s.call("GET", "/home", { token })).body).billing!.free.leftSeconds;
+/* Free time for one 600-second recording a week. */
+const oneLecture = { plans: (p: TestServer["config"]["plans"]) => { p.free.weeklyHours = 600 / 3600; } };
 
-test("a study pack from slides alone: not one of the month's lectures, the PDF read, the pack written with no times, alerts, transcript or off points", async t => {
-  const s = setup({ plans: p => { p.plans[0].lecturesPerMonth = 1; } }); t.after(() => s.close());
+test("a study pack from slides alone: no recording time used, the PDF read, the pack written with no times, alerts, transcript or off points", async t => {
+  const s = setup(oneLecture); t.after(() => s.close());
   const token = await s.signIn();
   const { id, courseId } = await slidesLecture(s, token, { title: "Lecture, Tue 24 Nov, 10:00", autoTitle: true, language: "en-yue" });
 
@@ -55,13 +57,14 @@ test("a study pack from slides alone: not one of the month's lectures, the PDF r
   assert.deepEqual(s.store.upcoming(s.store.userByCode("CODE-A")!.id, "2000-01-01"), []);
   assert.equal(s.files.exists(id, "slides.pdf"), true);
 
-  /* Free of the plan's lecture limit (1 a month here): the pack did not count, so a recorded lecture can still be made, and then no more. */
-  assert.equal((await usage(s, token)).lecturesThisMonth, 0);
-  const lec = await s.call("POST", "/lectures", { token, json: { courseId, title: "Week 10 recording", language: "en", source: "upload" } });
-  assert.equal(lec.status, 200, lec.text);
-  assert.equal((await s.call("POST", "/lectures", { token, json: { courseId, title: "Week 11", language: "en", source: "upload" } })).status, 429);
+  /* No recording time used (one lecture's worth a week here): a recorded lecture can still be made, and then no more. */
+  assert.equal(s.store.usage(id), undefined);
+  assert.equal(await freeLeft(s, token), 600);
+  await readyLecture(s, token, { courseId, title: "Week 10 recording" });
+  const over = await s.call("POST", "/lectures", { token, json: { courseId, title: "Week 11", language: "en", source: "upload" } });
+  assert.equal(over.status, 402); assert.equal(over.body.reason, "free_quota");
   const another = await s.call("POST", "/lectures", { token, json: { courseId, title: "Week 11 slides", language: "en", source: "slides" } });
-  assert.equal(another.status, 200, "packs are not refused when the month's lectures are used up");
+  assert.equal(another.status, 200, "packs are not refused when the week's free time is used up");
 });
 
 test("the slides-only prompt has the deck and asks for explanations, not what was said; the review pack labels its points by slide", async t => {
@@ -123,7 +126,7 @@ test("slides that cannot be read, or have no text: failed without asking the mod
 });
 
 test("adding a recording to a study pack: an upload from then on, counted, and the notes are written again with the slides", async t => {
-  const s = setup({ plans: p => { p.plans[0].lecturesPerMonth = 1; } }); t.after(() => s.close());
+  const s = setup(oneLecture); t.after(() => s.close());
   const token = await s.signIn();
   const { id, courseId } = await slidesLecture(s, token);
   await s.call("PUT", `/lectures/${id}/progress`, { token, json: { known: [0], quizScore: 100 } });
@@ -150,18 +153,19 @@ test("adding a recording to a study pack: an upload from then on, counted, and t
   assert.deepEqual(d.progress, { known: [] });   // the flashcards were written again
   assert.deepEqual(s.store.costs().filter(c => c.lecture_id === id).map(c => c.stage), ["slides-pack", "stt", "notes"]);
 
-  /* Now it is one of the month's lectures (1 here): another recorded lecture is refused. */
-  assert.equal((await usage(s, token)).lecturesThisMonth, 1);
-  assert.equal((await s.call("POST", "/lectures", { token, json: { courseId, title: "Week 11", language: "en", source: "upload" } })).status, 429);
+  /* Now its recording counts (the week's 600 seconds here): another recorded lecture is refused. */
+  assert.equal(s.store.usage(id)!.seconds, 600);
+  assert.equal(await freeLeft(s, token), 0);
+  assert.equal((await s.call("POST", "/lectures", { token, json: { courseId, title: "Week 11", language: "en", source: "upload" } })).status, 402);
 });
 
-test("adding a recording to a study pack: refused when the month's lectures are used up, or while the pack is being written", async t => {
-  const s = setup({ plans: p => { p.plans[0].lecturesPerMonth = 1; } }); t.after(() => s.close());
+test("adding a recording to a study pack: refused when the week's free time is used up, or while the pack is being written", async t => {
+  const s = setup(oneLecture); t.after(() => s.close());
   const token = await s.signIn();
-  await uploadedLecture(s, token);   // the one lecture of the month (being uploaded counts)
+  await readyLecture(s, token);   // the week's free time
   const { id } = await slidesLecture(s, token);
   const r = await s.call("POST", `/lectures/${id}/recording`, { token, body: recording() });
-  assert.equal(r.status, 429); assert.match(r.body.message, /You have used the 1 lecture that Free includes this month/);
+  assert.equal(r.status, 402); assert.equal(r.body.reason, "free_quota"); assert.match(r.body.message, /^You have used this week's free recording time/);
   assert.deepEqual([s.store.lecture(id)!.status, s.store.lecture(id)!.source, s.store.lecture(id)!.recording_file], ["ready", "slides", null]);
   assert.equal(s.files.exists(id, "recording"), false);
   assert.equal(s.store.detail(id)!.kind, "slides");

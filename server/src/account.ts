@@ -1,7 +1,8 @@
 /* Phase 4: the student's settings, plans and payment (reference/INTEGRATION.md sections 2 and 3.4, API-CHANGES.md
-   section 8), and Stripe's webhook. The logic of plans is in billing.ts, signing in in login.ts. Paths are under /api. */
+   sections 8 and 17), and Stripe's webhook. The logic of billing is in billing.ts, signing in in login.ts. Paths are
+   under /api. */
 import { Hono, type Context } from "hono";
-import type { Plans, UrlReply } from "../../src/types";
+import type { Plans } from "../../src/types";
 import { CLASS_LANGUAGES } from "./config";
 import { fail, jsonBody } from "./http/errors";
 import { str, type AppEnv, type Deps } from "./routes";
@@ -31,19 +32,20 @@ export function accountRoutes(deps: Deps) {
     return c.body(null, 204);
   });
 
+  /* The two cards of the settings page (Free, Semester pass), kept until the front end has the plan page. */
   r.get("/plans", async c => {
     const user = c.get("user");
     await billing.refresh(user.id);
     return c.json<Plans>(billing.plans(user.id));
   });
 
-  /* {planId} -> {url}: Stripe Checkout, to pay once for a pass. url null: payments are not set up on this server; the
-     front end says checkout is not connected yet. */
+  /* {planId: "term"} -> {url}: Stripe Checkout, to pay once for the semester pass. Not on sale yet: 501, which the front
+     end shows as it is. Every other planId is not a plan (the old passes are gone). */
   r.post("/checkout", async c => {
-    const user = c.get("user"), planId = str((await jsonBody(c)).planId);
+    const planId = str((await jsonBody(c)).planId);
     if (!planId) fail(400, "Choose a plan.");
-    await billing.refresh(user.id);
-    return c.json<UrlReply>({ url: await billing.checkout(store.user(user.id)!, planId, webBase(c, deps)) });
+    if (planId === "term") fail(501, "Semester passes are not on sale yet.");
+    return fail(404, "This plan does not exist. Reload the page to see the plans.");
   });
 
   return r;

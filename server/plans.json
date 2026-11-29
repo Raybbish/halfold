@@ -1,25 +1,10 @@
 {
   "currency": "HKD",
-  "plans": [
-    {
-      "id": "free",
-      "name": "Free",
-      "dailyLiveMinutes": 90,
-      "lecturesPerMonth": 4,
-      "packsPerMonth": 1,
-      "audioDays": 30
-    },
-    {
-      "id": "plus",
-      "name": "Plus",
-      "dailyLiveMinutes": 240,
-      "lecturesPerMonth": 40,
-      "packsPerMonth": null,
-      "audioDays": null,
-      "passes": [
-        { "id": "plus-month", "name": "Plus for a month", "price": 98, "days": 30 },
-        { "id": "plus-semester", "name": "Plus for a semester", "price": 348, "days": 120 }
-      ]
-    }
-  ]
+  "free": { "weeklyHours": 1.5, "audioDays": 30 },
+  "payg": { "ratePerHour": 4, "monthlyCap": 118, "topUpOptions": [50, 118, 236], "minTopUp": 20, "maxTopUp": 2000 },
+  "paid": { "weeklyHours": 15 },
+  "term": { "price": 398, "ends": ["2026-12-23", "2027-05-28", "2027-12-22"], "minDays": 28 },
+  "promo": { "bonusHours": 3, "newAccountDays": 14 },
+  "referral": { "bonusHours": 1 },
+  "classReaders": 5
 }

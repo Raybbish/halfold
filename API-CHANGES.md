@@ -575,3 +575,40 @@
 - 设计师稿里服务器没有 `/review`、`/ask` 时的退路（前端逐堂拉取拼复习卡、用 `saveProgress` 存）：后端这次就有这些接口。
 - 写笔记时把标记交给模型。
 - 提问的次数上限（额度规则还在定）。
+
+## 17. 按每周时长收费（2026-11-29，服务器第一步）
+
+规则和设计见 `docs/superpowers/specs/2026-11-29-billing-design.md`；设计师的前端怎么读见 `.claude/handoff-2026-11-26/INTEGRATION.md` 0.0 节和 3.6 节。这一步只改服务器，现在的前端照旧能用。
+
+### `GET /home` 多了 `billing`
+
+格式照 INTEGRATION 3.6（`src/types.ts` 的 `BillingView`），每个数都由服务器算好：
+
+- `plan`：`free`、`payg`（按小时付，从预付的余额扣）或 `term`（学期通）。`currency` 是符号 `"HK$"`。
+- `free`：`weeklySeconds` 每周免费时长（5400），`leftSeconds` 本周还剩（已扣掉上周欠的，**包括**没用完的推广时长；正在录、正在写笔记的课也算进去），`bonusSeconds` 没用完的推广时长，`resetsOn` 下周一。
+- `paid`：付费每周上限（54000）和本周所有要算时长的课的秒数。
+- `payg`：`ratePerHour` 4、`monthlyCap` 118、`monthSeconds` 本月从余额付的秒数、`monthAmount` 本月扣的钱（港币，一位小数）、`billOn` 这个月最后一天、`method` 打开时 `"balance"` 否则 `null`、`cardLast4` 永远 `""`（不存卡）、`balance` 余额、`topUpOptions` `[50, 118, 236]`。
+- `term`：`price` 398、`endsOn` 现在买的学期通到哪天（学期通有效时是学生自己那张的最后一天；没有可卖的日期时 `null`）。
+- `classReaders` 5；`classFree` 暂时 `[]`；`promo` `{ applied: 用过的码或 null, bonusSeconds: 10800 }`；`referral` 暂时 `null`。
+
+### 402 和 429 带 `reason`
+
+`POST /lectures`（`record`、`tab`、`upload`、`link`；`slides` 不拦）、`POST /lectures/:id/recording`（文件传完时，包括学习包补录音）、`POST /lectures/:id/link` 不能开始时回 `{ message, reason }`：
+
+| 状态 | `reason` | 什么时候 |
+|---|---|---|
+| 402 | `free_quota` | 免费方案，本周免费时长和推广时长用完。`message` 写了哪天补满 |
+| 402 | `balance_empty` | 按小时付，免费时长用完、余额为 0、本月还没到封顶 |
+| 429 | `weekly_cap` | 学期通或按小时付，本周已录满 15 小时。`message` 写了下周一恢复 |
+
+`payment_due` 不会出现（不存卡、不在月底扣钱）。以前的 429（“每月 4 堂”“今天的录音分钟用完”“每月 1 个复习包”）都没有了；复习包不再受限。
+
+### 现场录：不再因为时长停录
+
+分段的回复里，快用完前 5 分钟和用完时各有一条 `kind: "Recording"` 的提示，说这堂课照样录完、多出来的怎么算（免费：从下周免费时长扣；按小时付：余额用完后从下周免费时长扣；每周上限：照常算）。用完以后分段照样收。只有录音超过 `MAX_UPLOAD_MB` 还是回 410。
+
+### 旧的 `usage`、`GET /plans`、`POST /checkout`
+
+- `usage`：`minutesToday` 照旧；`minutesLimit` 固定 1440（一天，等于不拦）；不再给 `lecturesThisMonth`、`lecturesLimit`；`audioDays` 只在没付费时给。前端换成方案页后去掉。
+- `GET /plans`：两张卡片 `free`（Free）和 `term`（Semester pass，“HK$398 until <日期>”）。`current` 学期通有效时是 `term`，否则 `free`（按小时付也是 `free` 那张）。卡片上的句子是新的，`src/i18n/zh.ts` 还没有它们的中文，中文界面显示英文原句。
+- `POST /checkout`：`{ planId: "term" }` 暂时回 501 “Semester passes are not on sale yet.”（下一步接上 Stripe）；其他 `planId` 404。

@@ -236,7 +236,7 @@ test("with R2 down when a lecture is deleted: the delete goes through and R2's c
 });
 
 test("with R2 and a plan that keeps recordings 30 days: past the date the recording is deleted from R2", async t => {
-  const { f, s } = await withR2(t, { plans: p => { p.plans[0].audioDays = 30; } });
+  const { f, s } = await withR2(t, { plans: p => { p.free.audioDays = 30; } });
   const token = await s.signIn(), id = await readyLecture(s, token, { slides: true });
   assert.equal(await sweepAudio(s, new Date(Date.now() + 32 * 86400_000)), 1);
   assert.deepEqual(f.keys(), [`kept/${id}/slides.pdf`]);   // the slides stay, as on this disk

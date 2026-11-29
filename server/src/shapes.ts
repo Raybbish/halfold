@@ -4,7 +4,7 @@
    every reply. Objects are strict: a misspelt field is an error, not something the front end silently ignores. */
 import { z } from "zod";
 import type {
-  Alert, AskReply, Audio, CatchUpReply, ChunkReply, Course, Detail, Flashcard, Home, Lecture, LectureReply, Line, Mark, NoteHit, PackHint, PackPoint,
+  Alert, AskReply, Audio, BillingView, CatchUpReply, ChunkReply, Course, Detail, Flashcard, Home, Lecture, LectureReply, Line, Mark, NoteHit, PackHint, PackPoint,
   PackQuestion, PackTopic, Plan, Plans, Point, Profile, ProfileReply, QuizQuestion, ReviewCard, ReviewPack, ReviewReply, SchoolGuess, SearchReply,
   Section, SessionReply, Settings, SharedReply, Slide, StatusReply, Upcoming, UrlReply, Usage, User, Week
 } from "../../src/types";
@@ -33,14 +33,30 @@ export const UpcomingSchema: z.ZodType<Upcoming> = z.strictObject({ date: ymd, k
   .refine(u => u.id ? u.lecture === null && u.t === null : u.lecture !== null && u.t !== null, "a date added by hand has an id and no lecture or time; a date said in a lecture has both");
 export const WeekSchema: z.ZodType<Week> = z.strictObject({ lectures: z.number(), known: z.number(), quiz: z.number(), days: z.array(z.number()).optional() });
 export const SettingsSchema: z.ZodType<Settings> = z.strictObject({ classLanguage: z.string(), zhDefault: z.boolean(), zhScript: z.enum(["hant", "hans"]).optional() });
-export const UsageSchema: z.ZodType<Usage> = z.strictObject({ minutesToday: z.number().nonnegative(), minutesLimit: z.number().nonnegative(), audioDays: z.number().optional(),
-  lecturesThisMonth: z.number().int().nonnegative().optional(), lecturesLimit: z.number().int().positive().optional() });
+/* lecturesThisMonth and lecturesLimit are no longer sent (billing by weekly free time, 2026-11-29). */
+export const UsageSchema: z.ZodType<Usage> = z.strictObject({ minutesToday: z.number().nonnegative(), minutesLimit: z.number().nonnegative(), audioDays: z.number().optional() });
+/* GET /home billing (INTEGRATION.md 3.6). */
+const amount = z.number().finite().nonnegative();
+export const BillingViewSchema: z.ZodType<BillingView> = z.strictObject({
+  plan: z.enum(["free", "payg", "term"]), currency: z.string().min(1),
+  free: z.strictObject({ weeklySeconds: seconds, leftSeconds: seconds, bonusSeconds: seconds, resetsOn: ymd }),
+  paid: z.strictObject({ weeklySeconds: seconds, usedSeconds: seconds }),
+  payg: z.strictObject({ ratePerHour: amount, monthlyCap: amount, monthSeconds: seconds, monthAmount: amount, billOn: ymd,
+    method: z.literal("balance").nullable(), cardLast4: z.string(), balance: z.number().finite(), topUpOptions: z.array(z.number().int().positive()) }),
+  term: z.strictObject({ price: amount, endsOn: ymd.nullable() }),
+  classReaders: z.number().int().positive(),
+  classFree: z.array(z.strictObject({ courseId: id, code: z.string(), readers: z.number().int().nonnegative(), needed: z.number().int().positive(), free: z.boolean() })),
+  promo: z.strictObject({ applied: z.string().nullable(), bonusSeconds: seconds }),
+  referral: z.strictObject({ code: z.string().min(1), signups: z.number().int().nonnegative(), paid: z.number().int().nonnegative(), earned: amount,
+    sharePct: z.number().nonnegative(), bonusSecondsPerSignup: seconds }).nullable()
+});
 export const SchoolGuessSchema: z.ZodType<SchoolGuess> = z.strictObject({ en: z.string().min(1), zhHant: z.string().min(1), zhHans: z.string().min(1) });
 export const HomeSchema: z.ZodType<Home> = z.strictObject({
   user: UserSchema, courses: z.array(CourseSchema), lectures: z.array(LectureSchema), upcoming: z.array(UpcomingSchema),
   week: WeekSchema.optional(), settings: SettingsSchema.optional(), usage: UsageSchema.optional(), today: ymd.optional(),
   reviewCount: z.number().int().nonnegative().optional(),
-  schoolGuess: SchoolGuessSchema.optional()
+  schoolGuess: SchoolGuessSchema.optional(),
+  billing: BillingViewSchema.optional()
 });
 
 export const AudioSchema: z.ZodType<Audio> = z.strictObject({ url: z.string().nullable().optional(), keptUntil: ymd.optional(), expired: z.boolean().optional() });
@@ -83,7 +99,8 @@ export const DetailSchema: z.ZodType<Detail> = z.strictObject({
 export const SessionReplySchema: z.ZodType<SessionReply> = z.strictObject({ token: z.string().min(16), user: UserSchema });
 export const LectureReplySchema: z.ZodType<LectureReply> = z.strictObject({ lecture: LectureSchema, detail: DetailSchema.nullable() });
 export const StatusReplySchema: z.ZodType<StatusReply> = z.strictObject({ status: StatusSchema });
-export const ErrorReplySchema = z.strictObject({ message: z.string().min(1) });
+/* reason: why a lecture that records was refused (402 free_quota or balance_empty, 429 weekly_cap; billing.ts checkStart). */
+export const ErrorReplySchema = z.strictObject({ message: z.string().min(1), reason: z.enum(["free_quota", "balance_empty", "weekly_cap"]).optional() });
 /* Phase 2: live recording. */
 export const ChunkReplySchema: z.ZodType<ChunkReply> = z.strictObject({ segments: z.array(LineSchema), alerts: z.array(AlertSchema) });
 export const CatchUpReplySchema: z.ZodType<CatchUpReply> = z.strictObject({ points: z.array(z.string().min(1)).min(1) });

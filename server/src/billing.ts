@@ -1,197 +1,246 @@
-/* Plans and payment (phase 4, DESIGN.md 第四阶段; one-time payments and refunds from 2026-11-24, DESIGN.md 一次付清和退款).
-   Which plan a student is on, what it lets them do this month, the cards of the settings page (GET /plans), sending them
-   to Stripe Checkout (POST /checkout), and what Stripe tells us back.
+/* Billing by recording time (docs/superpowers/specs/2026-11-29-billing-design.md; it replaces the plans, limits and passes
+   of DESIGN.md 第四阶段 and 一次付清和退款). What each lecture's recording used, which plan the student is on, whether a
+   new lecture may start, the numbers of GET /home billing and the cards of GET /plans, and what Stripe tells us back.
 
-   Every paid card is a pass: paid once for a number of days, never renewed. A student is on a paid plan while their paid
-   time runs; otherwise on the free plan (the first in plans.json). When it ends (it ran out, or a refund ended it) they
-   are back on the free plan straight away and keep everything; recordings then follow the free plan's audioDays,
-   counted from the day the paid time ended (audio.ts keptUntil). Buying a pass of the plan the student already has adds
-   its days after the ones they have.
+   Free time: free.weeklyHours a week (plans.json), back to full on Monday 00:00 in config.timezone. A lecture that goes
+   past it is recorded to the end anyway; the seconds past it are owed and come off the next weeks' free time. Promo time
+   (the bonus table) is used after the week's free time and does not expire. Pay as you go (billing_state.payg_on) pays
+   what is past the free time from the prepaid balance, at most payg.monthlyCap a calendar month. The semester pass
+   (billing_state.term_until) covers everything until it ends. Paid plans stop at paid.weeklyHours a week.
 
-   A refund takes back paid time in proportion to the money given back: a full refund all the days that payment bought,
-   half the money half the days. They come off the end of the paid time, and at the earliest it ends now (recordings
-   are never deleted because of a refund). A dispute the student wins at their bank counts as a full refund.
+   The ledger (db.ts usage, money): each lecture that records has one usage row, written when its length is known
+   (counted, from the pipeline) and rewritten when the length is read again; its charge is a money row of its own. A
+   lecture is counted in the week and month its recording arrived (media_at; a live recording: when it began), against
+   what the student's other lectures of that week and month had used: the earlier lectures are never divided again. A
+   lecture that fails is dropped from the ledger (failed); a deleted one stays.
 
-   What Stripe says comes from the webhook (POST /api/stripe/webhook). So that a missed webhook does not leave a student
-   who paid on the free plan, GET /home and GET /plans also ask Stripe about the student's Checkouts of the last day that
-   are still open (refresh). */
-import type { Plans } from "../../src/types";
+   What Stripe says comes from the webhook (POST /api/stripe/webhook); so that a missed webhook does not lose a payment,
+   GET /home and GET /plans also ask Stripe about the student's Checkouts of the last day that are still open (refresh).
+   Nothing is on sale yet (POST /checkout answers 501), so a paid Checkout only gives what its kind buys once that is
+   sold. */
+import type { BillingView, Plans } from "../../src/types";
 import type { Config } from "./config";
-import type { CheckoutRow, Store, UserRow } from "./db";
+import type { CheckoutRow, LectureRow, Store, UsageRow } from "./db";
 import { fail } from "./http/errors";
-import { cardById, cards, freeTier, minorUnits, money, nextTier, tierById, type Card, type Tier } from "./plans";
+import { carryInto, split, type Allowance, type PlanId } from "./meter";
+import { isLive, type Meter } from "./pipeline";
+import { money, symbol, termEndsOn } from "./plans";
 import type { CheckoutInfo, PaymentEvent, Payments } from "./pay/stripe";
 import { readCharge, readCheckout, readDispute } from "./pay/stripe";
-import { localDate, monthOf, shortDate } from "./time";
+import { addDays, localDate, monthKey, monthOf, shortDate, startOfDay, weekOf } from "./time";
 
 const OPEN_CHECKOUT_MS = 86400_000;   // a Stripe Checkout link works for 24 hours
-const DAY = 86400_000;
-const days = (n: number) => n === 1 ? "1 day" : `${n} days`;
+const HOUR = 3600;
 
-export interface Entitlement {
-  tier: Tier;                 // what the student may do now
-  current: string;            // the card shown as "Your plan"
-  until: string | null;       // ISO: when the paid time ends
-  paidEnd: string | null;     // ISO, on the free plan: when paid time last ended
-}
+/* A semester pass that ends on `day` (YYYY-MM-DD) runs until the end of that day in the time zone: billing_state
+   term_until is that instant (the start of the next day). termLastDay turns it back into the day. */
+export const termUntil = (day: string, timeZone: string) => startOfDay(addDays(day, 1), timeZone).toISOString();
+export const termLastDay = (until: string, timeZone: string) => localDate(new Date(Date.parse(until) - 1), timeZone);
+/* "1.5 hours", "15 hours", "1 hour". */
+export const hoursText = (h: number) => { const n = +h.toFixed(2); return n === 1 ? "1 hour" : `${n} hours`; };
 
-export class Billing {
+const total = (rows: UsageRow[], k: "seconds" | "free_seconds" | "paid_seconds" | "amount_cents") => rows.reduce((n, u) => n + u[k], 0);
+const units = (cents: number) => Math.round(cents / 10) / 10;   // cents -> currency units, to one decimal (the designer's figures)
+/* When a lecture's recording arrived, which decides its week and month: a live recording when it began (a lecture that
+   began on Sunday night stays in that week, however late its notes are written); an upload or a link when the file
+   came or the link was pasted. */
+const mediaAt = (l: LectureRow) => isLive(l) ? l.created_at : l.media_at ?? l.created_at;
+/* How long a lecture not counted yet is so far: the length read, else the live audio received, else the length the
+   browser gave when it was finished. */
+const soFar = (l: LectureRow) => l.duration ?? (l.live_audio > 0 ? l.live_audio : l.client_duration ?? 0);
+
+/* What the student has left in a week and a month, and the recording of that week. */
+interface Standing { plan: PlanId; week: string; month: string; a: Allowance; weekSeconds: number }
+export type LiveLimit = { left: number; by: "free" | "balance" | "weekly" | null };
+
+export class Billing implements Meter {
   constructor(private readonly d: { config: Config; store: Store; payments: Payments | null }) {}
   get payments() { return this.d.payments; }
   private get book() { return this.d.config.plans; }
-  private paidTier(planId: string) { return tierById(this.book, planId) ?? this.book.plans[1] ?? freeTier(this.book); }
+  private get tz() { return this.d.config.timezone; }
 
-  entitlement(userId: string, at = new Date()): Entitlement {
-    const pass = this.d.store.pass(userId);
-    if (pass && Date.parse(pass.until) > at.getTime()) {
-      const tier = this.paidTier(pass.plan), card = pass.card ? cardById(this.book, pass.card) : undefined;
-      return { tier, current: card && card.tier.id === tier.id ? card.id : tier.passes?.[0]?.id ?? tier.id, until: pass.until, paidEnd: null };
+  /* ---------- which plan ---------- */
+  planOf(userId: string, at = new Date()): PlanId {
+    const s = this.d.store.billingState(userId);
+    if (s.term_until && Date.parse(s.term_until) > at.getTime()) return "term";
+    return s.payg_on ? "payg" : "free";
+  }
+  /* When paid time last ended (ISO): a semester pass that is over, or pay as you go turned off, whichever was later.
+     Recordings of a student back on the free plan are kept free.audioDays from that day (audio.ts keptUntil). */
+  paidEnd(userId: string, at = new Date()): string | null {
+    const s = this.d.store.billingState(userId);
+    const ended = [s.term_until && Date.parse(s.term_until) <= at.getTime() ? s.term_until : null, s.payg_off_at].filter((x): x is string => !!x);
+    return ended.length ? ended.reduce((x, y) => Date.parse(y) > Date.parse(x) ? y : x) : null;
+  }
+  /* Recordings of a course whose class reads the student's shared notes are free (classFree). Not counted yet: never. */
+  private freeCourse(_courseId: string, _at: Date) { return false; }
+
+  /* ---------- the ledger ---------- */
+  /* From what the student's lectures used, every one but `except` (the lecture being counted, so that counting it again
+     gives the same split). */
+  private ledger(userId: string, plan: PlanId, week: string, month: string, except = ""): Standing {
+    const { store } = this.d, b = this.book, weekly = b.free.weeklyHours * HOUR, mine = except ? store.usage(except) : undefined;
+    const inWeek = store.usageInWeek(userId, week).filter(u => u.lecture_id !== except);
+    const inMonth = store.usageInMonth(userId, month).filter(u => u.lecture_id !== except);
+    const owed = store.debtsBefore(userId, week).map(x => mine && x.week === mine.week ? { ...x, seconds: x.seconds - mine.debt_seconds } : x);
+    return { plan, week, month, weekSeconds: total(inWeek, "seconds"), a: {
+      plan, classFree: false,
+      freeLeft: weekly - carryInto(week, owed, weekly) - total(inWeek, "free_seconds"),
+      bonusLeft: store.bonusTotal(userId) - store.bonusUsed(userId, except),
+      capLeftCents: Math.round(b.payg.monthlyCap * 100) - total(inMonth, "amount_cents"),
+      balanceCents: store.balanceCents(userId) + (mine?.amount_cents ?? 0),
+      centsPerHour: Math.round(b.payg.ratePerHour * 100)
+    } };
+  }
+  /* What the student has now, the lectures still being recorded or made counted as if they were done (two lectures at
+     once cannot both use the last minutes). `when`: the week and month to look at (default: those of `at`). */
+  private standing(userId: string, at: Date, when = at, except = ""): Standing {
+    const tz = this.tz, week = weekOf(when, tz), st = this.ledger(userId, this.planOf(userId, at), week, monthKey(when, tz), except);
+    for (const l of this.d.store.inProgress(userId)) {
+      /* Slides being matched to notes (refile) change nothing about the recording: a lecture from before this billing
+         has no usage row, and is not counted for it. */
+      if (l.id === except || l.refile || weekOf(new Date(mediaAt(l)), tz) !== week) continue;
+      const s = split(soFar(l), st.a);
+      st.a.freeLeft -= s.free; st.a.bonusLeft -= s.bonus; st.a.capLeftCents -= s.cents; st.a.balanceCents -= s.cents; st.weekSeconds += soFar(l);
     }
-    return { tier: freeTier(this.book), current: freeTier(this.book).id, until: null, paidEnd: pass?.until ?? null };
+    return st;
+  }
+  private freeLeft(a: Allowance) { return Math.max(0, a.freeLeft) + Math.max(0, a.bonusLeft); }
+
+  /* The pipeline (Meter): the lecture's length is known, or read again. A saved copy of shared notes and a study pack
+     from slides alone record nothing. Divided by the plan the student is on now. */
+  counted(lectureId: string, at = new Date()) {
+    const { store } = this.d, l = store.lecture(lectureId);
+    if (!l || l.copied_from || (l.source === "slides" && !l.recording_file)) return;
+    const seconds = l.duration ?? l.client_duration ?? l.live_audio, media = mediaAt(l), from = new Date(media);
+    const st = this.ledger(l.user_id, this.planOf(l.user_id, at), weekOf(from, this.tz), monthKey(from, this.tz), l.id);
+    const s = split(seconds, { ...st.a, classFree: this.freeCourse(l.course_id, from) });
+    store.putUsage({ lecture_id: l.id, user_id: l.user_id, course_id: l.course_id, media_at: media, week: st.week, month: st.month, seconds,
+      free_seconds: s.free, bonus_seconds: s.bonus, debt_seconds: s.debt, paid_seconds: s.paid, covered: s.covered, amount_cents: s.cents, updated_at: at.toISOString() });
+  }
+  /* The lecture failed: the student got nothing from it, so it uses nothing (and its charge comes back). Try again counts it again. */
+  failed(lectureId: string) { this.d.store.dropUsage(lectureId); }
+  /* Notes saved. Nothing to do yet (a referral is rewarded after the new student's first notes). */
+  noted(_lectureId: string) {}
+
+  /* ---------- what is refused ---------- */
+  /* Before a lecture that records starts (POST /lectures) and again when its recording arrives (an upload, a link):
+     402 free_quota on the free plan with no free time left; 402 balance_empty on pay as you go with no free time, an
+     empty balance and the month's ceiling not reached; 429 weekly_cap on a paid plan past its hours this week. A
+     recording in progress is never stopped for these. */
+  checkStart(userId: string, courseId: string, at = new Date()) {
+    const st = this.standing(userId, at), b = this.book, back = shortDate(addDays(st.week, 7)), classFree = this.freeCourse(courseId, at);
+    const left = this.freeLeft(st.a);
+    if (!classFree && st.plan === "free" && left <= 0)
+      fail(402, `You have used this week's free recording time. It is back on Monday ${back}. Until then you can still make a study pack from the slides alone, or see the plans in Settings.`, "free_quota");
+    if (!classFree && st.plan === "payg" && left <= 0 && st.a.capLeftCents > 0 && st.a.balanceCents <= 0)
+      fail(402, `Your balance and this week's free recording time are used up. Add money to your balance to record now, or wait until Monday ${back}, when the free time is back.`, "balance_empty");
+    if ((classFree || st.plan !== "free") && st.weekSeconds >= b.paid.weeklyHours * HOUR)
+      fail(429, `You have recorded the ${hoursText(b.paid.weeklyHours)} a week that paid plans allow. Recording is back on Monday ${back}. Until then you can still make a study pack from the slides alone.`, "weekly_cap");
+  }
+  /* How many more seconds of this live lecture can be recorded before the student's recording time runs out, and which
+     limit that is: the free time (free plan), the balance (pay as you go, unless the month's ceiling is reached), the
+     weekly hours of paid plans. Counted in the lecture's own week. Infinity, by null, when nothing limits it. */
+  liveLimit(userId: string, l: LectureRow, at = new Date()): LiveLimit {
+    const began = new Date(l.created_at), st = this.standing(userId, at, began, l.id), { a } = st, used = l.live_audio;
+    const classFree = this.freeCourse(l.course_id, began), limits: LiveLimit[] = [];
+    if (!classFree && st.plan === "free") limits.push({ left: this.freeLeft(a) - used, by: "free" });
+    if (!classFree && st.plan === "payg") {
+      const paid = a.capLeftCents <= 0 || a.balanceCents >= a.capLeftCents ? Infinity : Math.max(0, a.balanceCents) * HOUR / a.centsPerHour;
+      limits.push({ left: this.freeLeft(a) + paid - used, by: "balance" });
+    }
+    if (classFree || st.plan !== "free") limits.push({ left: this.book.paid.weeklyHours * HOUR - st.weekSeconds - used, by: "weekly" });
+    return limits.reduce((m, x) => x.left < m.left ? x : m, { left: Infinity, by: null });
+  }
+  liveLeft(userId: string, l: LectureRow, at = new Date()) { return this.liveLimit(userId, l, at).left; }
+
+  /* ---------- GET /home billing ---------- */
+  view(userId: string, at = new Date()): BillingView {
+    const b = this.book, tz = this.tz, { store } = this.d, st = this.standing(userId, at), state = store.billingState(userId);
+    const month = store.usageInMonth(userId, st.month);
+    return {
+      plan: st.plan, currency: symbol(b.currency),
+      free: { weeklySeconds: Math.round(b.free.weeklyHours * HOUR), leftSeconds: Math.ceil(this.freeLeft(st.a)), bonusSeconds: Math.ceil(Math.max(0, st.a.bonusLeft)), resetsOn: addDays(st.week, 7) },
+      paid: { weeklySeconds: Math.round(b.paid.weeklyHours * HOUR), usedSeconds: Math.round(st.weekSeconds) },
+      payg: { ratePerHour: b.payg.ratePerHour, monthlyCap: b.payg.monthlyCap, monthSeconds: Math.round(total(month, "paid_seconds")), monthAmount: units(total(month, "amount_cents")),
+        billOn: addDays(monthOf(at, tz).next, -1), method: state.payg_on ? "balance" : null, cardLast4: "", balance: units(store.balanceCents(userId)), topUpOptions: b.payg.topUpOptions },
+      term: { price: b.term.price, endsOn: this.termEnd(userId, at) },
+      classReaders: b.classReaders, classFree: [],
+      promo: { applied: state.promo_used, bonusSeconds: Math.round(b.promo.bonusHours * HOUR) },
+      referral: null
+    };
+  }
+  /* The last day of the student's own pass while it runs; else of a pass bought now (null: none is for sale). */
+  private termEnd(userId: string, at: Date) {
+    const s = this.d.store.billingState(userId);
+    return this.planOf(userId, at) === "term" && s.term_until ? termLastDay(s.term_until, this.tz) : termEndsOn(this.book, localDate(at, this.tz));
   }
 
-  /* ---------- what the plan allows ---------- */
-  private month(at: Date) { return monthOf(at, this.d.config.timezone); }
-  private more(t: Tier, what: string, next: string) {
-    const up = nextTier(this.book, t);
-    return up ? `Choose ${up.name} in Settings for ${what}, or wait until ${shortDate(next)}.` : `More are available from ${shortDate(next)}.`;
-  }
-  /* The lectures counted this month and the plan's limit (GET /home usage); null when the plan has no limit. */
-  lectureUsage(userId: string, at = new Date()): { used: number; limit: number } | null {
-    const n = this.entitlement(userId, at).tier.lecturesPerMonth;
-    return n === null ? null : { used: this.d.store.lecturesUsed(userId, this.month(at).start.toISOString()), limit: n };
-  }
-  /* POST /lectures: a lecture over the month's limit is refused (429) before anything is recorded or uploaded. */
-  checkLecture(userId: string, at = new Date()) {
-    const u = this.lectureUsage(userId, at);
-    if (!u || u.used < u.limit) return;
-    const { tier } = this.entitlement(userId, at), n = u.limit;
-    fail(429, `You have used the ${n === 1 ? "1 lecture" : n + " lectures"} that ${tier.name} includes this month. ${this.more(tier, "more lectures", this.month(at).next)}`);
-  }
-  /* POST /courses/:id/review-pack, when it would make a new pack from notes. */
-  checkPack(userId: string, at = new Date()) {
-    const { tier } = this.entitlement(userId, at), n = tier.packsPerMonth;
-    if (n === null) return;
-    const m = this.month(at);
-    if (this.d.store.packsUsed(userId, m.start.toISOString()) >= n)
-      fail(429, `You have made the ${n === 1 ? "1 review pack" : n + " review packs"} that ${tier.name} includes this month. ${this.more(tier, "more review packs", m.next)}`);
-  }
-  dailyLiveMinutes(userId: string, at = new Date()) { return this.entitlement(userId, at).tier.dailyLiveMinutes; }
-
-  /* ---------- GET /plans ---------- */
-  features(t: Tier) {
-    const n = (k: number | null, one: string, many: string, none: string) => k === null ? none : k === 1 ? `1 ${one}` : `${k} ${many}`;
-    return [
-      `${t.dailyLiveMinutes} minutes of live recording a day`,
-      n(t.lecturesPerMonth, "lecture a month", "lectures a month", "Unlimited lectures"),
-      n(t.packsPerMonth, "review pack a month", "review packs a month", "Unlimited review packs"),
-      t.audioDays === null ? "Recordings kept for good" : `Recordings kept for ${t.audioDays} days`
-    ];
-  }
+  /* ---------- GET /plans: the cards of the settings page, until the front end has the plan page ---------- */
   plans(userId: string, at = new Date()): Plans {
-    const ent = this.entitlement(userId, at), cur = this.book.currency;
-    const day = ent.until ? shortDate(localDate(new Date(ent.until), this.d.config.timezone), true) : "";
-    const plans = cards(this.book).map(c => {
-      const f = this.features(c.tier);
-      if (c.kind === "free") return { id: c.id, name: c.tier.name, priceText: "Free", features: f };
-      f.push("Pay once by card, Alipay or WeChat Pay. Does not renew.");
-      /* The paid time running: on the card last bought, and on the other passes of that plan, which add to it. */
-      if (ent.until && c.id === ent.current) f.unshift(`Paid until ${day}`);
-      else if (ent.until && c.tier.id === ent.tier.id) f.unshift(`Adds ${days(c.pass.days)} after ${day}`);
-      return { id: c.id, name: c.pass.name, priceText: `${money(cur, c.pass.price)} for ${days(c.pass.days)}`, features: f };
-    });
-    return { plans, current: ent.current };
-  }
-
-  /* ---------- POST /checkout ---------- */
-  /* -> the Stripe Checkout page to send the student to; null when payments are not set up (the front end then says
-     checkout is not connected yet). Nothing renews, so there is nothing to cancel: choosing the free plan while paid
-     time runs only says when it ends. */
-  async checkout(user: UserRow, cardId: string, webBase: string, at = new Date()): Promise<string | null> {
-    const card = cardById(this.book, cardId) ?? fail(404, "This plan does not exist. Reload the page to see the plans.");
-    const { store } = this.d, pay = this.payments;
-    /* The student's earlier Checkouts that are still open (another tab, a second click) are closed first, so only the
-       latest choice can be paid, not two by mistake. One that was paid meanwhile is applied instead, and the rules below
-       see it. */
-    if (pay) for (const old of store.openCheckouts(user.id, new Date(at.getTime() - OPEN_CHECKOUT_MS).toISOString())) {
-      try { await pay.expireCheckout(old.id); store.closeCheckout(old.id, "expired"); }
-      catch (e) {
-        console.warn(`[billing] closing checkout ${old.id}: ${(e as Error).message}`);
-        try { await this.applyCheckout(await pay.checkout(old.id)); } catch { /* refresh() tries again later */ }
-      }
-    }
-    const ent = this.entitlement(user.id, at);
-    const day = (iso: string) => shortDate(localDate(new Date(iso), this.d.config.timezone), true);
-    if (card.kind === "free") {
-      if (!ent.until) fail(409, `${card.tier.name} is already your plan.`);
-      const now = cardById(this.book, ent.current), name = now?.kind === "pass" ? now.pass.name : ent.tier.name;
-      fail(409, `Your ${name} runs until ${day(ent.until!)} and does not renew. You are back on ${card.tier.name} after that day.`);
-    }
-    if (card.kind !== "pass") return null;
-    /* Paid time of another plan runs: one plan at a time, so no day already paid for is lost. (Only with two paid plans.) */
-    if (ent.until && ent.tier.id !== card.tier.id) fail(409, `You have ${ent.tier.name} until ${day(ent.until)}. You can choose ${card.pass.name} after that day.`);
-    if (!pay) return null;
-    return this.startCheckout(user, card, webBase + "/#/settings");
-  }
-  private async startCheckout(user: UserRow, card: Extract<Card, { kind: "pass" }>, back: string) {
-    const { pass, tier } = card;
-    const r = await this.payments!.createCheckout({
-      productName: `Halfold ${pass.name}, ${days(pass.days)}`,
-      currency: this.book.currency.toLowerCase(), amount: minorUnits(pass.price),
-      successUrl: back, cancelUrl: back, userId: user.id, email: user.email,
-      metadata: { user: user.id, plan: tier.id, card: card.id, days: String(pass.days) }
-    }).catch(e => { console.warn(`[billing] checkout for ${user.id}: ${(e as Error).message}`); return fail(502, "Halfold could not start the payment just now. Try again in a moment."); });
-    this.d.store.addCheckout({ id: r.id, user_id: user.id, card: card.id, plan: tier.id, days: pass.days });
-    return r.url;
+    const b = this.book, cur = b.currency, end = this.termEnd(userId, at), until = end ? shortDate(end, true) : "", keep = b.free.audioDays;
+    return {
+      current: this.planOf(userId, at) === "term" ? "term" : "free",
+      plans: [
+        { id: "free", name: "Free", priceText: "Free", features: [
+          `${hoursText(b.free.weeklyHours)} of recording a week, back to full every Monday`,
+          `Then pay as you go: ${money(cur, b.payg.ratePerHour)} an hour, at most ${money(cur, b.payg.monthlyCap)} a month`,
+          keep === null ? "Recordings kept for good" : `Recordings kept for ${keep === 1 ? "1 day" : keep + " days"}`] },
+        { id: "term", name: "Semester pass", priceText: until ? `${money(cur, b.term.price)} until ${until}` : money(cur, b.term.price), features: [
+          `Every class until ${until || "the end of the semester"}, without using free time`,
+          `Up to ${hoursText(b.paid.weeklyHours)} of recording a week`, "Recordings kept for good while it runs",
+          "Pay once by card, Alipay or WeChat Pay. Does not renew."] }
+      ]
+    };
   }
 
   /* ---------- what Stripe tells us ---------- */
-  /* What a Checkout bought: fixed when it was made, so a price or length changed in plans.json since does not change it.
-     A Checkout made before 2026-11-24 has neither: from its card, else 30 days of the first paid plan. */
-  private bought(row: CheckoutRow) {
-    const card = cardById(this.book, row.card);
-    return { plan: row.plan ?? card?.tier.id ?? this.paidTier("").id, days: row.days ?? (card?.kind === "pass" ? card.pass.days : 30) };
-  }
-
-  /* A Checkout, from the webhook or from asking Stripe. Each one is applied once, however often the news comes. */
+  /* A Checkout, from the webhook or from asking Stripe. Each one is applied once, however often the news comes: its
+     status leaves "open" in the same transaction that gives what it bought. */
   async applyCheckout(c: CheckoutInfo, failed = false) {
     const { store } = this.d;
-    let row = store.checkout(c.id);
-    if (!row) {
-      /* Started on another copy of the database, or the row was lost: the metadata says whose it is and what it bought. */
-      const uid = c.metadata.user, cardId = c.metadata.card;
-      if (!uid || !store.user(uid) || !cardId) return;
-      const card = cardById(this.book, cardId), n = Number(c.metadata.days);
-      store.addCheckout({ id: c.id, user_id: uid, card: cardId, plan: c.metadata.plan || card?.tier.id || null,
-        days: Number.isInteger(n) && n > 0 ? n : card?.kind === "pass" ? card.pass.days : null });
-      row = store.checkout(c.id)!;
-    }
-    if (row.status !== "open") return;
+    const row = store.checkout(c.id) ?? this.adopt(c);
+    if (!row || row.status !== "open") return;
     if (c.status === "expired") { store.closeCheckout(c.id, "expired"); return; }
     if (c.status !== "complete") return;
     /* Cards, Alipay and WeChat Pay are paid at once; a payment still on its way (paymentStatus "unpaid") waits for
        checkout.session.async_payment_succeeded, or fails. */
-    if (c.paymentStatus === "paid" || c.paymentStatus === "no_payment_required") {
-      const { plan, days: n } = this.bought(row), r = row;
-      store.closeCheckout(c.id, "complete", () => { store.extendPass(r.user_id, plan, n, new Date(), r.card); store.setPayment(c.id, c.paymentIntent); });
-    } else if (failed) store.closeCheckout(c.id, "failed");
+    if (c.paymentStatus === "paid" || c.paymentStatus === "no_payment_required")
+      store.closeCheckout(c.id, "complete", () => { this.credit(row); store.setPayment(c.id, c.paymentIntent); });
+    else if (failed) store.closeCheckout(c.id, "failed");
+  }
+  /* A Checkout this database has no row for (started on another copy of it, or the row was lost): its metadata says
+     whose it is (user), what it buys (kind) and for how much (amount, in cents). */
+  private adopt(c: CheckoutInfo) {
+    const { store } = this.d, uid = c.metadata.user, kind = c.metadata.kind, amount = Number(c.metadata.amount);
+    if (!uid || !store.user(uid) || !kind) return undefined;
+    store.addCheckout({ id: c.id, user_id: uid, card: kind, kind, amount: Number.isInteger(amount) && amount > 0 ? amount : null });
+    return store.checkout(c.id);
+  }
+  /* What a paid Checkout gives, inside the transaction that closes it. Nothing is on sale yet: one paid now was left open
+     from the passes sold before 2026-11-29, which no longer exist, and is refunded by hand. */
+  private credit(row: CheckoutRow) {
+    console.warn(`[billing] checkout ${row.id} of student ${row.user_id} was paid for "${row.kind ?? row.card}", which this server does not sell: nothing was given. Refund it in the Stripe Dashboard.`);
   }
 
   /* Money given back for a payment (share: the part given back in all, 0 to 1): a refund made in the Stripe Dashboard, in
-     full or in part, or a dispute lost. The same share of the days it bought comes off (Store.takeBack). */
+     full or in part, or a dispute lost. */
   async moneyBack(paymentIntent: string | null, share: number, what: string) {
     if (!paymentIntent) return;
     const { store } = this.d;
     let row = store.checkoutByPayment(paymentIntent);
     /* Paid, but this server never heard (the webhook was missed and the student did not come back): the Checkout is
-       applied first, so the days it bought are there to take back, and a later look at it gives nothing. */
+       applied first, so what it gave is there to take back, and a later look at it gives nothing. */
     if (!row && this.payments) {
       const c = await this.payments.checkoutOfPayment(paymentIntent);
       if (c) { await this.applyCheckout(c); row = store.checkoutByPayment(paymentIntent); }
     }
-    if (!row) { console.warn(`[billing] ${what} for payment ${paymentIntent}, which paid for no plan here`); return; }
-    const { plan, days: n } = this.bought(row), r = store.takeBack(row.id, share, plan, n);
-    if (r) console.log(`[billing] ${what}: student ${row.user_id}, ${row.card}, ${Math.round(Math.min(1, share) * 100)}% given back; ${(r.taken / DAY).toFixed(1)} days taken off, paid until ${r.until ?? "never"}`);
+    if (!row) { console.warn(`[billing] ${what} for payment ${paymentIntent}, which paid for nothing here`); return; }
+    this.takeBack(row, share, what);
+  }
+  /* Nothing sold gives anything that could be taken back yet. */
+  private takeBack(row: CheckoutRow, share: number, what: string) {
+    console.warn(`[billing] ${what}: checkout ${row.id} of student ${row.user_id} ("${row.kind ?? row.card}"), ${Math.round(Math.min(1, share) * 100)}% given back; nothing to take back here`);
   }
 
   async handle(e: PaymentEvent) {
