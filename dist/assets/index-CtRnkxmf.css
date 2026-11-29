@@ -533,6 +533,7 @@ body:has(.player) .mock-pill{bottom:92px}
   body:has(.player) .mock-pill{bottom:122px}
   .seg2 button{padding:6px 14px}
 }
+@media(max-width:380px){.brand .word{display:none}.nav{gap:11px}.player{gap:0 4px;padding:2px 8px 8px}.player .pb{min-width:36px;padding:0 4px}.player .ptime{font-size:12px}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}.btn,.item,.optrow,.opt{transition:none}.pill-rec i,.bar.ind b,.sk{animation:none}}
 @media print{
   .seg2,.hd,.ft,.tabs,.tools,.tl,.tl-ends,.mock-pill,.btn,.toast,.star:not(.on),.addnote,.edhint,.findbox,.pill-rec,.shared-bar,.pt-acts,.offline-bar,#overlay,.noprint,.player,iframe.pdf,.chips,.askbox,.stamp,.demo,.addrec,.promo-bar,.alert .acts,.marks .small,.skip{display:none!important}
