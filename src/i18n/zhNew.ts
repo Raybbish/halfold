@@ -3,6 +3,7 @@
    the older table in zh.ts. Only the sentences this app shows are here; the design's billing pages and notes editing are
    not ported yet. "Recording" is the design's 錄音中 ("recording now"); the tag on the notice about how long a recording
    is kept says 錄音 with loc() instead (pages/Lecture.tsx).
+   The Traditional column spells the workspace 工作台 throughout, as the navigation does (the design's conversion mixed in 工作檯).
    OURS at the end: sentences of this app in the same layout that the design does not have, written in the same wording. */
 export const ZHN: Record<string, readonly [string, string]> = {
   "Home": ["工作台", "工作台"],
@@ -26,8 +27,8 @@ export const ZHN: Record<string, readonly [string, string]> = {
   "Recording": ["录音中", "錄音中"],
   "Notes are written by AI from your recording and can contain mistakes. Check dates and requirements against your lecturer's announcements.": ["笔记由 AI 根据录音整理，可能有错漏。日期和要求以老师公布的为准。", "筆記由 AI 根據錄音整理，可能有錯漏。日期和要求以老師公布的為準。"],
   "You are offline. Recording still works and is sent when you are back online.": ["网络断了。录音照常进行，恢复联网后再上传。", "網絡斷了。錄音照常進行，恢復連線後再上載。"],
-  "Go to home": ["回到工作台", "回到工作檯"],
-  "Go to home →": ["回到工作台 →", "回到工作檯 →"],
+  "Go to home": ["回到工作台", "回到工作台"],
+  "Go to home →": ["回到工作台 →", "回到工作台 →"],
   "Try again": ["再试一次", "再試一次"],
   "That did not load": ["没有加载出来", "沒有加載出來"],
   "Page not found": ["找不到这个页面", "找不到這個頁面"],
@@ -290,7 +291,7 @@ export const ZHN: Record<string, readonly [string, string]> = {
   "Halfold is reading your slides": ["Halfold 正在读你的课件", "Halfold 正在讀你的簡報"],
   "First the transcript, then notes, flashcards and a quiz. This usually takes about two minutes.": ["先转成文字，再整理笔记、闪卡和测验，一般两分钟左右。", "先轉成文字，再整理筆記、閃卡和測驗，一般兩分鐘左右。"],
   "Explanations, key points, flashcards and a quiz, slide by slide. This usually takes about a minute.": ["逐页整理讲解、重点、闪卡和测验，一般一分钟左右。", "逐頁整理講解、重點、閃卡和測驗，一般一分鐘左右。"],
-  "You do not have to wait here. This page updates by itself, and the lecture is on your home page when it is ready.": ["不用守在这里。这个页面会自动更新，整理好之后课堂会出现在工作台。", "不用守在這裡。這個頁面會自動更新，整理好之後課堂會出現在工作檯。"],
+  "You do not have to wait here. This page updates by itself, and the lecture is on your home page when it is ready.": ["不用守在这里。这个页面会自动更新，整理好之后课堂会出现在工作台。", "不用守在這裡。這個頁面會自動更新，整理好之後課堂會出現在工作台。"],
   "Check again": ["再查一次", "再查一次"],
   "What was said, as heard live": ["课上实时听到的内容", "課上即時聽到的內容"],
   "These notes could not be written": ["这堂课的笔记没能整理出来", "這堂課的筆記沒能整理出來"],
@@ -417,7 +418,7 @@ export const ZHN: Record<string, readonly [string, string]> = {
   "Add a recording of the class to the same pack later and what was said out loud is added to it.": ["以后把这堂课的录音补进同一份学习包，老师口头讲的内容就会加进来。", "以後把這堂課的錄音補進同一份學習包，老師口頭講的內容就會加進來。"],
   "What you get": ["你会得到什么", "你會得到甚麼"],
   "Notes grouped by topic. Every point has a timestamp that takes you to the lecturer's own words.": ["按主题整理的笔记。每一条都带时间戳，点一下就能回到老师的原话。", "按主題整理的筆記。每一條都帶時間戳，點一下就能回到老師的原話。"],
-  "Exam dates, deadlines and exam hints, collected on your home page with a countdown.": ["考试日期、截止日期和考试提示，集中在工作台，并显示还剩几天。", "考試日期、截止日期和考試提示，集中在工作檯，並顯示還剩幾天。"],
+  "Exam dates, deadlines and exam hints, collected on your home page with a countdown.": ["考试日期、截止日期和考试提示，集中在工作台，并显示还剩几天。", "考試日期、截止日期和考試提示，集中在工作台，並顯示還剩幾天。"],
   "A review pack for each course: one revision sheet and a mock exam built from all its lectures.": ["每门课一份考前复习包：把所有课堂整合成一份复习提纲和一套模拟测验。", "每門課一份考前溫習包：把所有課堂整合成一份溫習提綱和一套模擬測驗。"],
   "While the class is running": ["上课时", "上課時"],
   "The live transcript is a rough guide. The notes are written after the class ends.": ["实时原文只供粗略参考，正式笔记在下课后整理。", "即時原文只供粗略參考，正式筆記在下課後整理。"],

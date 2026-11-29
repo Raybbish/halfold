@@ -1,8 +1,8 @@
-// Uploading a recording in the background (batch 1, item 4). New lecture -> Upload creates the lecture and goes straight
-// to its page, which shows the upload (file name, bar, Cancel upload) instead of a locked dialog; every other page shows a
-// small "Uploading N%" link at the top. When the file (and the slides) are in, the notes are started without leaving the
-// page the student is on: the lecture page switches to "Hal is writing your notes", any other page gets a notice that
-// links to the lecture. A failed upload can be sent again from the lecture page (same lecture, same file) or the lecture
+// Uploading a recording in the background (batch 1, item 4). New lecture -> Upload a recording creates the lecture and
+// goes straight to its page, which shows the upload (file name, bar, Cancel upload) in a .card.wait instead of a locked
+// dialog; every other page shows a small "Uploading N%" bar at the top (a.pill-rec.up, red .bad when it failed). When the
+// file (and the slides) are in, the notes are started without leaving the page the student is on: the lecture page
+// switches to "Halfold is writing your notes", any other page gets a notice that links to the lecture. A failed upload can be sent again from the lecture page (same lecture, same file) or the lecture
 // deleted; Cancel upload deletes it. Leaving the page or signing out while the file is going is not allowed to lose it.
 // Real-backend mode (fake API by request interception, every request logged): each recording upload answers as the
 // scenario says (at once, or held until the script answers it: ok, a server error or a dropped connection).
@@ -13,10 +13,12 @@ const check = (name, ok, detail) => { results.push(ok); console.log(`${ok ? 'PAS
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const KB = 1024, MB = 1048576;
 const file = (name, size, mimeType) => ({ name, mimeType, buffer: Buffer.alloc(size, 1) });
-const WRITING = '.main h3:text-is("Hal is writing your notes")';
-const FAILED = '.main h3:text-is("The upload did not finish")';
+const WRITING = '#main .card.wait h3:text-is("Halfold is writing your notes")';
+const FAILED = '#main .card.wait h3:text-is("The upload did not finish")';
+const SIGNED_IN = '.nav a[href="#/review"]';   // the top navigation of a signed-in page
 const DETAIL = { alerts: [], transcript: [{ t: 0, text: 'line' }], flashcards: [], quiz: [], slides: [], sections: [{ title: 'Part one', start: 0, end: 300, points: [{ t: 30, text: 'A point', off: false, slide: null }] }] };
 const SERVER_ERR = 'The server could not store the file.';
+const UPLOAD_MODE = '.modes button.mode[data-act=mode-upload]', SUBMIT = 'form button[data-act=submit-new]';
 
 (async () => {
   const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
@@ -62,30 +64,30 @@ const SERVER_ERR = 'The server could not store the file.';
     await signIn(page);
     return { ctx, page, be };
   };
-  const signIn = async page => { await page.goto(ORIGIN + '/#/signin'); await page.fill('input[name=code]', 'abc'); await page.click('form.auth button'); await page.waitForSelector('.shell'); };
+  const signIn = async page => { await page.goto(ORIGIN + '/#/signin'); await page.fill('input[name=code]', 'abc'); await page.click('form.auth button'); await page.waitForSelector(SIGNED_IN); };
   const until = async (fn, ms = 5000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await fn()) return true; await sleep(50); } return false; };
   // Moves within the page (a hash change, never a reload: a reload would lose the file being uploaded).
-  const go = async (page, h, sel = '.shell') => { await page.evaluate(h => { location.hash = h; }, h); await page.waitForSelector(sel, { timeout: 5000 }).catch(() => {}); await sleep(250); };
+  const go = async (page, h, sel = SIGNED_IN) => { await page.evaluate(h => { location.hash = h; }, h); await page.waitForSelector(sel, { timeout: 5000 }).catch(() => {}); await sleep(250); };
   // New lecture -> Upload, with a recording (and slides), then Make notes.
   const startUpload = async (page, slides) => {
-    await go(page, '#/new', '.choice'); await page.click('.choice button:nth-child(2)');
+    await go(page, '#/new', '.modes'); await page.click(UPLOAD_MODE);
     await page.setInputFiles('#fRec', file('week9.m4a', 300 * KB, 'audio/mp4'));
     if (slides) await page.setInputFiles('#fSl', file('slides.pdf', 50 * KB, 'application/pdf'));
-    await page.click('form button.btn.blue');
+    await page.click(SUBMIT);
   };
   const toasts = page => page.evaluate(() => window.__toasts);
   const modals = page => page.locator('#overlay .modal').count();
-  const card = async page => ({ h3: await page.locator('.main .card h3').first().innerText(), text: (await page.locator('.main .card').first().innerText()).replace(/\s+/g, ' '),
-    btns: (await page.locator('.main .card .btn').allInnerTexts()).join('|') });
-  const pill = page => page.evaluate(() => { const a = document.querySelector('.main .pill-rec.up, .main .pill-rec.bad'); return a ? { text: a.textContent.replace(/\s+/g, ' ').trim(), href: a.getAttribute('href'), bad: a.classList.contains('bad'), shown: !!a.offsetParent } : { text: '', href: '' }; });
-  // The status tag of the lecture's row in a list (the last one: a course row starts with its week).
-  const tagOf = (page, sel) => page.evaluate(sel => { const a = document.querySelector(sel + ' a[href="#/lecture/lnew"]'); const t = a && [...a.closest('li').querySelectorAll('.tag')].pop(); return t ? t.textContent : ''; }, sel);
+  const card = async page => ({ h3: await page.locator('#main .card.wait h3').first().innerText(), text: (await page.locator('#main .card.wait').first().innerText()).replace(/\s+/g, ' '),
+    btns: (await page.locator('#main .card.wait .btn').allInnerTexts()).join('|') });
+  const pill = page => page.evaluate(() => { const a = document.querySelector('#main .pill-rec.up, #main .pill-rec.bad'); return a ? { text: a.textContent.replace(/\s+/g, ' ').trim(), href: a.getAttribute('href'), bad: a.classList.contains('bad'), shown: !!a.offsetParent } : { text: '', href: '' }; });
+  // The status tag of the lecture's row (a.item) in a list.
+  const tagOf = (page, sel) => page.evaluate(sel => { const a = document.querySelector(sel + ' a.item[href="#/lecture/lnew"]'); const t = a && [...a.querySelectorAll('.tag')].pop(); return t ? t.textContent : ''; }, sel);
   const leaveAsks = page => page.evaluate(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; });
 
   console.log('=== uploading in the background, staying on the lecture page ===');
   { const { ctx, page, be } = await open({ next: ['hold'] });
     // Refused on the form, before anything is created (MAX_UPLOAD_MB is 1 here).
-    await go(page, '#/new', '.choice'); await page.click('.choice button:nth-child(2)');
+    await go(page, '#/new', '.modes'); await page.click(UPLOAD_MODE);
     await page.setInputFiles('#fRec', file('big.m4a', 2 * MB, 'audio/mp4'));
     await page.setInputFiles('#fSl', file('slides.pptx', 1000, 'application/vnd.openxmlformats-officedocument.presentationml.presentation'));
     const refused = { toasts: (await toasts(page)).map(x => x.text), chips: await page.locator('.filechip').count() };
@@ -94,9 +96,9 @@ const SERVER_ERR = 'The server could not store the file.';
 
     await startUpload(page, true);
     await page.waitForURL(/#\/lecture\/lnew$/, { timeout: 5000 }).catch(() => {});
-    await page.waitForSelector('.main .card h3', { timeout: 5000 }).catch(() => {});
-    const url = page.url(), h3 = await page.locator('.main .card h3').first().innerText().catch(() => ''), name = await page.locator('.main .card p[data-notr]').first().innerText().catch(() => '');
-    const hasCancel = (await page.locator('.main .card button:text-is("Cancel upload")').count()) === 1 && (await page.locator('.main .card .bar').count()) === 1;
+    await page.waitForSelector('#main .card.wait h3', { timeout: 5000 }).catch(() => {});
+    const url = page.url(), h3 = await page.locator('#main .card.wait h3').first().innerText().catch(() => ''), name = await page.locator('#main .card.wait p[data-notr]').first().innerText().catch(() => '');
+    const hasCancel = (await page.locator('#main .card.wait button:text-is("Cancel upload")').count()) === 1 && (await page.locator('#main .card.wait .bar').count()) === 1;
     check('choosing Upload opens the lecture page at once with the file name, a bar and Cancel upload', url.endsWith('#/lecture/lnew') && h3 === 'Uploading the recording' && name === 'week9.m4a' && hasCancel, { url, h3, name, hasCancel });
     const modal = await modals(page);
     check('no locked dialog while uploading', !modal, { modal });
@@ -109,9 +111,9 @@ const SERVER_ERR = 'The server could not store the file.';
     await page.setViewportSize({ width: 390, height: 800 }); await sleep(150);
     const phone = await pill(page), sideways = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
     await page.setViewportSize({ width: 1280, height: 800 });
-    check('phones show it too (the recording link is hidden there), without sideways scrolling', phone.shown && /^Uploading \d+%$/.test(phone.text) && !sideways, { phone, sideways });
-    await go(page, '#/course/c1', '.card .list');
-    const tagCourse = await tagOf(page, '.card .list'), tag = tagHome === tagCourse ? tagHome : 'home ' + tagHome + ', course ' + tagCourse;
+    check('phones show it too (the same top bar at every width), without sideways scrolling', phone.shown && /^Uploading \d+%$/.test(phone.text) && !sideways, { phone, sideways });
+    await go(page, '#/course/c1', '#main .sectionline .list');
+    const tagCourse = await tagOf(page, '#main .sectionline .list'), tag = tagHome === tagCourse ? tagHome : 'home ' + tagHome + ', course ' + tagCourse;
     check('home and course lists tag the uploading lecture "Uploading"', tag === 'Uploading', { tagHome, tagCourse });
 
     await go(page, '#/settings', 'button:text-is("Sign out")');
@@ -119,29 +121,29 @@ const SERVER_ERR = 'The server could not store the file.';
     const toastText = ((await toasts(page)).pop() || {}).text || '', stillSignedIn = (await page.evaluate(() => S.token)) === 'tok' && page.url().endsWith('#/settings');
     check('signing out while uploading is refused', /Wait for the upload to finish or cancel it/.test(toastText) && stillSignedIn, { toastText, stillSignedIn });
 
-    await go(page, '#/new', '.choice'); await page.click('.choice button:nth-child(2)');
-    await page.setInputFiles('#fRec', file('week10.m4a', 200 * KB, 'audio/mp4')); await page.click('form button.btn.blue'); await sleep(250);
+    await go(page, '#/new', '.modes'); await page.click(UPLOAD_MODE);
+    await page.setInputFiles('#fRec', file('week10.m4a', 200 * KB, 'audio/mp4')); await page.click(SUBMIT); await sleep(250);
     const errText = await page.locator('form .err').innerText().catch(() => '');
     check('a second upload while one runs is refused on New lecture', /Another upload is still running/.test(errText) && be.created === 1, { errText, created: be.created });
 
-    await go(page, '#/lecture/lnew', '.main .card h3');
+    await go(page, '#/lecture/lnew', '#main .card.wait h3');
     be.answer('ok');
     await page.waitForSelector(WRITING, { timeout: 5000 }).catch(() => {});
-    const order = be.log.filter(x => /^POST \/lectures\/lnew\//.test(x)), h3After = await page.locator('.main .card h3').first().innerText();
+    const order = be.log.filter(x => /^POST \/lectures\/lnew\//.test(x)), h3After = await page.locator('#main .card.wait h3').first().innerText();
     check('the recording, then the slides, then /finish', JSON.stringify(order) === '["POST /lectures/lnew/recording","POST /lectures/lnew/slides","POST /lectures/lnew/finish"]', order);
     const [r, s] = be.posts;
     check('the recording and the slides are each sent as multipart "file" with the token', !!r && !!s && r.path === '/lectures/lnew/recording' && s.path === '/lectures/lnew/slides' && r.hasFile && s.hasFile && r.name === 'week9.m4a' && s.name === 'slides.pdf' && r.auth === 'Bearer tok' && /^multipart\/form-data; boundary=/.test(r.type) && r.size > 300 * KB, be.posts);
-    check('when it is done the page shows "Hal is writing your notes"', h3After === 'Hal is writing your notes' && page.url().endsWith('#/lecture/lnew') && !(await modals(page)), { h3After, url: page.url() });
+    check('when it is done the page shows "Halfold is writing your notes"', h3After === 'Halfold is writing your notes' && page.url().endsWith('#/lecture/lnew') && !(await modals(page)), { h3After, url: page.url() });
     const leaveAfter = await leaveAsks(page);
     check('leaving the page while uploading asks first', beforeUnloadPrevented && !leaveAfter, { beforeUnloadPrevented, leaveAfter });
     be.lectures[0].status = 'ready';
     const written = await page.waitForSelector('.tabs', { timeout: 5000 }).then(() => true, () => false);
-    check('then the notes are written and the lecture page shows them', written && (await page.locator('.nsec').count()) > 0 && page.url().endsWith('#/lecture/lnew'), { written, log: be.log.slice(-4) });
+    check('then the notes are written and the lecture page shows them', written && (await page.locator('#main section.notegrid article.note').count()) > 0 && page.url().endsWith('#/lecture/lnew'), { written, log: be.log.slice(-4) });
     await ctx.close(); }
 
   console.log('\n=== the upload finishes while the student is on another page ===');
   { const { ctx, page, be } = await open({ next: ['hold'], slidesFail: true });
-    await startUpload(page, true); await page.waitForSelector('.main .card h3'); await until(() => be.answer);
+    await startUpload(page, true); await page.waitForSelector('#main .card.wait h3'); await until(() => be.answer);
     await go(page, '#/home', '#lecList');
     be.answer('ok');
     await until(async () => (await toasts(page)).some(x => /Upload finished/.test(x.text)));
@@ -154,7 +156,7 @@ const SERVER_ERR = 'The server could not store the file.';
     await ctx.close(); }
 
   { const { ctx, page, be } = await open({ next: ['hold'], finishFail: true });
-    await startUpload(page, false); await page.waitForSelector('.main .card h3'); await until(() => be.answer);
+    await startUpload(page, false); await page.waitForSelector('#main .card.wait h3'); await until(() => be.answer);
     await go(page, '#/home', '#lecList');
     be.answer('ok');
     await until(async () => (await toasts(page)).some(x => /could not be started/.test(x.text))); await sleep(300);
@@ -166,9 +168,9 @@ const SERVER_ERR = 'The server could not store the file.';
   { const { ctx, page, be } = await open({ next: [{ status: 500, message: SERVER_ERR }, 'ok'] });
     await startUpload(page, false);
     await page.waitForSelector(FAILED, { timeout: 5000 }).catch(() => {});
-    const f = await card(page), reason = await page.locator('.main .card [data-notr]').allInnerTexts();
+    const f = await card(page), reason = await page.locator('#main .card.wait [data-notr]').allInnerTexts();
     check('a failed upload shows the reason, Send it again and Delete this lecture', f.h3 === 'The upload did not finish' && reason.includes(SERVER_ERR) && /Send it again/.test(f.btns) && /Delete this lecture/.test(f.btns), { f, reason });
-    await page.click('.main button:text-is("Send it again")');
+    await page.click('#main button:text-is("Send it again")');
     await page.waitForSelector(WRITING, { timeout: 5000 }).catch(() => {});
     const firstSize = be.posts[0] && be.posts[0].size, resent = be.posts[1] || {};
     check('Send it again posts the same file to the same lecture', resent.size === firstSize && resent.name === 'week9.m4a' && resent.path === '/lectures/lnew/recording' && be.created === 1 && (await page.locator(WRITING).count()) === 1 && be.log.includes('POST /lectures/lnew/finish'), { posts: be.posts, created: be.created });
@@ -176,30 +178,30 @@ const SERVER_ERR = 'The server could not store the file.';
 
   console.log('\n=== a failed upload while the student is elsewhere ===');
   { const { ctx, page, be } = await open({ next: ['hold'] });
-    await startUpload(page, false); await page.waitForSelector('.main .card h3'); await until(() => be.answer);
+    await startUpload(page, false); await page.waitForSelector('#main .card.wait h3'); await until(() => be.answer);
     await go(page, '#/home', '#lecList');
     be.answer('abort');
-    await page.waitForSelector('.main .pill-rec.bad', { timeout: 5000 }).catch(() => {});
+    await page.waitForSelector('#main .pill-rec.bad', { timeout: 5000 }).catch(() => {});
     const p2 = await pill(page), pillBad = p2.bad && p2.text === 'The upload did not finish. Open' && p2.href.endsWith('#/lecture/lnew') && p2.shown;
     check('elsewhere a failed upload is a red pill "The upload did not finish. Open"', pillBad, p2);
     const bad = (await toasts(page)).find(x => /The upload did not finish/.test(x.text)) || {};
-    await page.click('.main .pill-rec.bad'); await page.waitForSelector(FAILED, { timeout: 5000 }).catch(() => {});
+    await page.click('#main .pill-rec.bad'); await page.waitForSelector(FAILED, { timeout: 5000 }).catch(() => {});
     const f = await card(page);
     check('and a red notice links to the lecture, where the lost connection is explained', bad.bad && bad.tag === 'A' && bad.href.endsWith('#/lecture/lnew') && /^The upload did not finish\.\s+Open$/.test(bad.text) && f.text.includes('The connection was lost before the upload finished.'), { bad, f });
-    await page.click('.main button:text-is("Delete this lecture")'); await page.waitForURL(/#\/home$/, { timeout: 5000 }).catch(() => {}); await sleep(300);
-    const del = { pill: (await pill(page)).text, links: await page.locator('.main a[href="#/lecture/lnew"]').count(), log: be.log.slice(-4), url: page.url() };
+    await page.click('#main button:text-is("Delete this lecture")'); await page.waitForURL(/#\/home$/, { timeout: 5000 }).catch(() => {}); await sleep(300);
+    const del = { pill: (await pill(page)).text, links: await page.locator('#main a[href="#/lecture/lnew"]').count(), log: be.log.slice(-4), url: page.url() };
     check('Delete this lecture deletes it and leaves no pill', be.log.includes('DELETE /lectures/lnew') && page.url().endsWith('#/home') && !del.pill && del.links === 0, del);
     await ctx.close(); }
 
   console.log('\n=== Cancel upload ===');
   { const { ctx, page, be } = await open({ next: ['hold'] });
-    await startUpload(page, false); await page.waitForSelector('.main .card h3'); await until(() => be.answer);
-    await page.click('.main button:text-is("Cancel upload")');
+    await startUpload(page, false); await page.waitForSelector('#main .card.wait h3'); await until(() => be.answer);
+    await page.click('#main button:text-is("Cancel upload")');
     await page.waitForURL(/#\/home$/, { timeout: 5000 }).catch(() => {}); await page.waitForSelector('#lecList', { timeout: 5000 }).catch(() => {});
     const toastText = ((await toasts(page)).pop() || {}).text || '';
     if (be.answer) be.answer('ok');   // the request was dropped by the browser; answering it late must change nothing
     await sleep(400);
-    const gone = !(await pill(page)).text && (await page.locator('.main a[href="#/lecture/lnew"]').count()) === 0 && !be.log.includes('POST /lectures/lnew/finish');
+    const gone = !(await pill(page)).text && (await page.locator('#main a[href="#/lecture/lnew"]').count()) === 0 && !be.log.includes('POST /lectures/lnew/finish');
     check('Cancel upload deletes the lecture, says "Upload cancelled. Nothing was kept." and goes home', be.log.includes('DELETE /lectures/lnew') && /Nothing was kept/.test(toastText) && page.url().endsWith('#/home') && gone, { toastText, url: page.url(), gone, log: be.log.filter(x => /lnew/.test(x)) });
     await ctx.close(); }
 
@@ -211,32 +213,32 @@ const SERVER_ERR = 'The server could not store the file.';
     await page.fill('input[name=code]', 'abc'); await page.click('form.auth button');
     await page.waitForSelector(FAILED, { timeout: 5000 }).catch(() => {});
     const f = await card(page).catch(() => ({}));
-    await page.click('.main button:text-is("Send it again")').catch(() => {}); await page.waitForSelector(WRITING, { timeout: 5000 }).catch(() => {});
+    await page.click('#main button:text-is("Send it again")').catch(() => {}); await page.waitForSelector(WRITING, { timeout: 5000 }).catch(() => {});
     check('an expired sign-in during the upload sends the student to sign in, then back to the lecture to send it again', out.url.endsWith('#/signin') && out.next === '#/lecture/lnew' && out.token === null && page.url().endsWith('#/lecture/lnew') && f.text.includes('Please sign in again.') && be.posts.length === 2 && be.created === 1 && (await page.locator(WRITING).count()) === 1, { out, f, posts: be.posts.length });
     await ctx.close(); }
 
   console.log('\n=== Chinese ===');
   { const { ctx, page, be } = await open({ next: ['hold'] });
     await page.evaluate(() => window.__sidenote.setLang('zh-Hant'));
-    await startUpload(page, false); await page.waitForSelector('.main .card h3'); await until(() => be.answer);
-    const zh = { card: await card(page), name: await page.locator('.main .card p[data-notr]').first().innerText() };
+    await startUpload(page, false); await page.waitForSelector('#main .card.wait h3'); await until(() => be.answer);
+    const zh = { card: await card(page), name: await page.locator('#main .card.wait p[data-notr]').first().innerText() };
     await go(page, '#/home', '#lecList'); zh.pill = (await pill(page)).text; zh.tag = await tagOf(page, '#lecList');
-    await go(page, '#/lecture/lnew', '.main .card h3'); be.answer({ status: 500, message: SERVER_ERR });
-    await page.waitForSelector('.main h3:text-is("上載沒有完成")', { timeout: 5000 }).catch(() => {});
+    await go(page, '#/lecture/lnew', '#main .card.wait h3'); be.answer({ status: 500, message: SERVER_ERR });
+    await page.waitForSelector('#main .card.wait h3:text-is("上載沒有完成")', { timeout: 5000 }).catch(() => {});
     zh.failed = await card(page);
     check('in Chinese the upload card, the pill, the list tag and the failed card are translated (the file name and the server\'s reason are not)',
-      zh.card.h3 === '正在上載錄音' && zh.card.text.includes('上載完成前請不要關閉這個分頁') && zh.card.btns === '取消上載' && zh.name === 'week9.m4a' && /^上載中 \d+%$/.test(zh.pill) && zh.tag === '上載中'
-      && zh.failed.h3 === '上載沒有完成' && zh.failed.text.includes('檔案仍然選取著') && zh.failed.text.includes(SERVER_ERR) && zh.failed.btns === '再傳一次|刪除這堂課', zh);
+      zh.card.h3 === '正在上載錄音' && zh.card.text.includes('上載完成前請保持這個分頁打開') && zh.card.btns === '取消上載' && zh.name === 'week9.m4a' && /^正在上載 \d+%$/.test(zh.pill) && zh.tag === '正在上載'
+      && zh.failed.h3 === '上載沒有完成' && zh.failed.text.includes('檔案還選著') && zh.failed.text.includes(SERVER_ERR) && zh.failed.btns === '重新上載|刪除這堂課', zh);
     await ctx.close(); }
 
   console.log('\n=== sample data ===');
   { const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await ctx.newPage(); page.on('pageerror', e => errs.push(e.message));
     await signIn(page);
-    await go(page, '#/new', '.choice'); await page.click('.choice button:nth-child(2)');
+    await go(page, '#/new', '.modes'); await page.click(UPLOAD_MODE);
     await page.setInputFiles('#fRec', file('week10.mp3', 2 * MB, 'audio/mpeg')); await page.setInputFiles('#fSl', file('slides.pdf', MB / 2, 'application/pdf'));
-    await page.evaluate(() => { window.__pcts = []; new MutationObserver(() => { const e = document.querySelector('.main .upPct'); if (!e) return; const v = parseInt(e.textContent, 10), a = window.__pcts; if (a[a.length - 1] !== v) a.push(v); }).observe(document.body, { subtree: true, childList: true, characterData: true }); });
-    await page.click('form button.btn.blue');
+    await page.evaluate(() => { window.__pcts = []; new MutationObserver(() => { const e = document.querySelector('#main .upPct'); if (!e) return; const v = parseInt(e.textContent, 10), a = window.__pcts; if (a[a.length - 1] !== v) a.push(v); }).observe(document.body, { subtree: true, childList: true, characterData: true }); });
+    await page.click(SUBMIT);
     const written = await page.waitForSelector('.tabs', { timeout: 20000 }).then(() => true, () => false);
     const pcts = await page.evaluate(() => window.__pcts), rising = pcts.every((v, i) => !i || v >= pcts[i - 1]);
     check('one bar for the recording and the slides: it climbs to 100% without going back, then the notes are written', written && rising && pcts[pcts.length - 1] === 100 && pcts.some(v => v > 0 && v < 80) && pcts.some(v => v > 80 && v < 100) && /#\/lecture\//.test(page.url()), { pcts, written, url: page.url() });
