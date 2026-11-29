@@ -445,4 +445,6 @@ export const ZHN: Record<string, readonly [string, string]> = {
   "Then start there: a study pack from the slide deck does not use your recording time. Recording adds what was said out loud and never written down: the worked examples, the hints about the exam, the date that moved.": ["那就先从课件开始：用课件做学习包不占用录音时间。录音补上的是老师口头讲、没写下来的那一半：例题怎么解、考试会考什么、改了的日期。", "那就先從簡報開始：用簡報做學習包不佔用錄音時間。錄音補上的是老師口頭講、沒寫下來的那一半：例題怎麼解、考試會考甚麼、改了的日期。"],
   "Yes, they are yours. Turn on Edit notes to correct a note, delete it, or add your own. Each note keeps its timestamp, so you can always go back to the lecturer's own words.": ["能，笔记是你的。打开“编辑笔记”，就能改正、删掉，或者加上自己的笔记。每条笔记都留着时间戳，随时能回到老师的原话。", "能，筆記是你的。打開「編輯筆記」，就能改正、刪掉，或者加上自己的筆記。每條筆記都留著時間戳，隨時能回到老師的原話。"],
   "Your browser will ask to use the microphone. On a laptop, recording continues while you use other tabs. On a phone, keep this page open and the screen on.": ["浏览器会请求使用麦克风。在笔记本电脑上，切到其他标签页也会继续录音。在手机上，请保持这个页面打开、屏幕常亮。", "瀏覽器會要求使用麥克風。在手提電腦上，切到其他分頁也會繼續錄音。在手機上，請保持這個頁面開著、螢幕常亮。"],
+  "English mixed with Mandarin": ["英语夹普通话", "英語夾普通話"],
+  "English mixed with Cantonese": ["英语夹粤语", "英語夾廣東話"],
 };

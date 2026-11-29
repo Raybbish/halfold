@@ -78,5 +78,6 @@ export const auth = { err: "", busy: false, code: "", name: "",
 /* New lecture form. */
 export const nf = { mode: "record" as Source, courseId: null as string | null, title: "", lang: null as string | null, file: null as File | null, slides: null as File | null, link: "", err: "", busy: false };
 /* The language spoken in class. Taught in English, Mandarin or Cantonese, or a mix with English (retest of 2026-11-23: the
-   options were all "English with ...", as if only English-taught classes in Hong Kong used Halfold). */
-export const LANGS = [["en", "English"], ["zh", "Mandarin"], ["yue", "Cantonese"], ["en-zh", "English with Mandarin"], ["en-yue", "English with Cantonese"], ["auto", "Detect automatically"]] as const;
+   options were all "English with ...", as if only English-taught classes in Hong Kong used Halfold). The mixed ones are
+   named as in the Studio design ("English mixed with ..."), after Cantonese; their values are the server's. */
+export const LANGS = [["en", "English"], ["zh", "Mandarin"], ["yue", "Cantonese"], ["en-zh", "English mixed with Mandarin"], ["en-yue", "English mixed with Cantonese"], ["auto", "Detect automatically"]] as const;

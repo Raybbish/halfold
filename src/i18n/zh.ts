@@ -105,7 +105,7 @@ export const ZH: Record<string, string> = {
   "Lecture title": "課堂標題", "Name this lecture (optional, you can do it later)": "為這堂課命名（可選，之後再改也可以）", "Saved": "已儲存",
   "Course": "課程", "Title (optional)": "標題（可不填）", "Week 10, supply and demand": "第 10 週，供求", "Recording": "錄音", "Drop an audio or video file here, or": "把錄音或影片檔拖到這裡，或", "choose a file": "選擇檔案", "Video link": "影片連結",
   "Slides (optional)": "簡報（可不填）", "Add the slide deck as a PDF and the notes will stick to each slide.": "以 PDF 加入簡報，筆記就會貼到每一頁上。", "Choose a PDF": "選擇 PDF", "Remove": "移除",
-  "Language spoken in class": "課堂使用的語言", "English": "英文", "English with Cantonese": "英文夾雜廣東話", "English with Mandarin": "英文夾雜普通話", "Detect automatically": "自動偵測",
+  "Language spoken in class": "課堂使用的語言", "English": "英文", "Detect automatically": "自動偵測",
   "Start recording": "開始錄音", "Make notes": "整理筆記",
   "Your browser will ask to use the microphone. On a laptop, recording continues while you use other tabs. On an iPhone, keep this page open and the screen on.": "瀏覽器會要求使用麥克風。用手提電腦時，切換到其他分頁也會繼續錄音。用 iPhone 時，請保持這個頁面開啟、螢幕亮著。",
   "Your browser will ask what to share. Choose the tab that is playing the class and turn on the option to share tab audio. Only the sound is recorded.": "瀏覽器會問你要分享甚麼。請選擇正在播放課堂的分頁，並開啟分享分頁音訊的選項。只會錄下聲音。",
