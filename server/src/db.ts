@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { createHash, randomBytes } from "node:crypto";
 import type { Alert, Detail, Line, LectureStatus, Mark, MarkKind, ReviewCard, Source } from "../../src/types";
 import type { ClassLanguage } from "./config";
+import type { Covered } from "./meter";
 import { mixQuiz } from "./notes/mix";
 import { slideLabels } from "./notes/normalize";
 
@@ -38,6 +39,16 @@ export interface CheckoutRow {
   id: string; user_id: string; card: string; mode: string; status: string; created_at: string; done_at: string | null;
   plan: string | null; days: number | null; payment_intent: string | null; returned: number;
 }
+export interface UsageRow {
+  lecture_id: string; user_id: string; course_id: string; media_at: string; week: string; month: string;
+  seconds: number; free_seconds: number; bonus_seconds: number; debt_seconds: number; paid_seconds: number;
+  covered: Covered; amount_cents: number; updated_at: string;
+}
+export interface BillingStateRow {
+  user_id: string; payg_on: number; payg_since: string | null; payg_off_at: string | null;
+  term_until: string | null; term_checkout: string | null; promo_used: string | null; referral_code: string | null;
+  referred_by: string | null; referral_rewarded: number;
+}
 export interface CourseRow { id: string; user_id: string; code: string; name: string; color: string | null; created_at: string }
 export interface LectureRow {
   id: string; user_id: string; course_id: string; title: string; language: ClassLanguage; source: Source; status: LectureStatus;
@@ -56,6 +67,7 @@ export interface LectureRow {
   /* Video links. link: what the student pasted (source "link"). public_error: why the lecture failed, in a sentence for
      the student, when that is known (a download that failed); error keeps the details for the log. */
   link: string | null; public_error: string | null;
+  media_at?: string | null;   // when the media was made; decides which week the lecture counts in
   /* auto_title: 1 while the title is the dated one the front end filled in (createLecture autoTitle) and nobody renamed
      the lecture; the notes then give it the title the model wrote (saveNotes). */
   auto_title: number;
@@ -168,6 +180,26 @@ CREATE TABLE IF NOT EXISTS costs (
   id INTEGER PRIMARY KEY AUTOINCREMENT, lecture_id TEXT NOT NULL, user_id TEXT, stage TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL,
   audio_seconds REAL, input_tokens INTEGER, cached_input_tokens INTEGER, output_tokens INTEGER, reasoning_tokens INTEGER, usd REAL,
   meta_json TEXT, created_at TEXT NOT NULL);
+/* Billing ledger. usage has no foreign key on purpose: what a lecture used is kept after the lecture is deleted. */
+CREATE TABLE IF NOT EXISTS usage (
+  lecture_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, course_id TEXT NOT NULL, media_at TEXT NOT NULL, week TEXT NOT NULL, month TEXT NOT NULL,
+  seconds REAL NOT NULL, free_seconds REAL NOT NULL, bonus_seconds REAL NOT NULL, debt_seconds REAL NOT NULL, paid_seconds REAL NOT NULL,
+  covered TEXT NOT NULL, amount_cents INTEGER NOT NULL, updated_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS usage_week ON usage(user_id, week);
+CREATE INDEX IF NOT EXISTS usage_month ON usage(user_id, month);
+CREATE TABLE IF NOT EXISTS money (
+  id INTEGER PRIMARY KEY, user_id TEXT NOT NULL, at TEXT NOT NULL, kind TEXT NOT NULL, cents INTEGER NOT NULL, ref TEXT, note TEXT);
+CREATE INDEX IF NOT EXISTS money_user ON money(user_id);
+CREATE UNIQUE INDEX IF NOT EXISTS money_lecture ON money(ref) WHERE kind = 'lecture';
+CREATE TABLE IF NOT EXISTS bonus (
+  user_id TEXT NOT NULL, seconds INTEGER NOT NULL, source TEXT NOT NULL, at TEXT NOT NULL, UNIQUE (user_id, source));
+CREATE TABLE IF NOT EXISTS billing_state (
+  user_id TEXT PRIMARY KEY, payg_on INTEGER NOT NULL DEFAULT 0, payg_since TEXT, payg_off_at TEXT, term_until TEXT, term_checkout TEXT,
+  promo_used TEXT, referral_code TEXT UNIQUE, referred_by TEXT, referral_rewarded INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS promo_codes (
+  code TEXT PRIMARY KEY, seconds INTEGER NOT NULL, until TEXT, max_uses INTEGER, uses INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS class_readers (
+  course_id TEXT NOT NULL, reader_id TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (course_id, reader_id));
 CREATE TABLE IF NOT EXISTS class_recordings (
   lecture_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, class_id TEXT NOT NULL, match_on TEXT, reused TEXT NOT NULL, created_at TEXT NOT NULL);
 `;
@@ -191,7 +223,9 @@ const ADDED: [string, string, string][] = [
   ["profiles", "saved_at", "TEXT"], ["profiles", "skipped_at", "TEXT"],   // a database made with the first version of PR 22 (never deployed)
   /* One-time payments and refunds (2026-11-24). */
   ["passes", "card", "TEXT"], ["checkouts", "plan", "TEXT"], ["checkouts", "days", "INTEGER"], ["checkouts", "payment_intent", "TEXT"],
-  ["checkouts", "returned", "REAL NOT NULL DEFAULT 0"]
+  ["checkouts", "returned", "REAL NOT NULL DEFAULT 0"],
+  /* Billing by weekly free time and prepaid hours. media_at: when the lecture's media was made (decides its week). */
+  ["lectures", "media_at", "TEXT"], ["checkouts", "kind", "TEXT"], ["checkouts", "amount", "INTEGER"]
 ];
 
 /* gap: the stretch [from, to] this round skipped to catch up after an outage (live/transcriber.ts CATCH_UP_WINDOW). */
@@ -227,6 +261,54 @@ export class Store {
     this.db.exec("CREATE INDEX IF NOT EXISTS checkouts_payment ON checkouts(payment_intent)");
   }
   close() { this.db.close(); }
+
+  /* ---- Billing ledger ---- */
+  usage(lectureId: string) { return this.db.prepare("SELECT * FROM usage WHERE lecture_id = ?").get(lectureId) as UsageRow | undefined; }
+  /* One row per lecture; the charge in money is rewritten with it so the balance always follows what usage says. */
+  putUsage(u: UsageRow) {
+    this.tx(() => {
+      this.db.prepare(`INSERT OR REPLACE INTO usage (lecture_id, user_id, course_id, media_at, week, month, seconds, free_seconds, bonus_seconds, debt_seconds, paid_seconds, covered, amount_cents, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(u.lecture_id, u.user_id, u.course_id, u.media_at, u.week, u.month, u.seconds, u.free_seconds, u.bonus_seconds, u.debt_seconds, u.paid_seconds, u.covered, u.amount_cents, u.updated_at);
+      this.db.prepare("DELETE FROM money WHERE kind = 'lecture' AND ref = ?").run(u.lecture_id);
+      if (u.amount_cents !== 0) this.db.prepare("INSERT INTO money (user_id, at, kind, cents, ref) VALUES (?, ?, 'lecture', ?, ?)").run(u.user_id, now(), -u.amount_cents, u.lecture_id);
+    });
+  }
+  dropUsage(lectureId: string) {
+    this.tx(() => {
+      this.db.prepare("DELETE FROM usage WHERE lecture_id = ?").run(lectureId);
+      this.db.prepare("DELETE FROM money WHERE kind = 'lecture' AND ref = ?").run(lectureId);
+    });
+  }
+  usageInWeek(userId: string, week: string) { return this.db.prepare("SELECT * FROM usage WHERE user_id = ? AND week = ? ORDER BY media_at").all(userId, week) as unknown as UsageRow[]; }
+  usageInMonth(userId: string, month: string) { return this.db.prepare("SELECT * FROM usage WHERE user_id = ? AND month = ? ORDER BY media_at").all(userId, month) as unknown as UsageRow[]; }
+  debtsBefore(userId: string, week: string) {
+    return this.db.prepare("SELECT week, SUM(debt_seconds) AS seconds FROM usage WHERE user_id = ? AND week < ? GROUP BY week HAVING SUM(debt_seconds) > 0 ORDER BY week").all(userId, week).map(r => ({ week: String(r.week), seconds: Number(r.seconds) }));
+  }
+  addMoney(m: { user_id: string; kind: "topup" | "refund" | "adjust"; cents: number; ref: string | null; note?: string }) {
+    this.db.prepare("INSERT INTO money (user_id, at, kind, cents, ref, note) VALUES (?, ?, ?, ?, ?, ?)").run(m.user_id, now(), m.kind, m.cents, m.ref, m.note ?? null);
+  }
+  balanceCents(userId: string) { return Number((this.db.prepare("SELECT COALESCE(SUM(cents), 0) AS n FROM money WHERE user_id = ?").get(userId) as { n: number }).n); }
+  /* False when this source already gave the user time (a promo code, a referral), so it cannot be counted twice. */
+  addBonus(userId: string, seconds: number, source: string) {
+    return Number(this.db.prepare("INSERT OR IGNORE INTO bonus (user_id, seconds, source, at) VALUES (?, ?, ?, ?)").run(userId, seconds, source, now()).changes) > 0;
+  }
+  bonusTotal(userId: string) { return Number((this.db.prepare("SELECT COALESCE(SUM(seconds), 0) AS n FROM bonus WHERE user_id = ?").get(userId) as { n: number }).n); }
+  billingState(userId: string): BillingStateRow {
+    const r = this.db.prepare("SELECT * FROM billing_state WHERE user_id = ?").get(userId) as BillingStateRow | undefined;
+    return r ?? { user_id: userId, payg_on: 0, payg_since: null, payg_off_at: null, term_until: null, term_checkout: null, promo_used: null, referral_code: null, referred_by: null, referral_rewarded: 0 };
+  }
+  setBillingState(userId: string, p: Partial<Omit<BillingStateRow, "user_id">>) {
+    const keys = Object.keys(p) as (keyof typeof p)[];
+    if (!keys.length) return;
+    const cols = keys.join(", "), marks = keys.map(() => "?").join(", "), set = keys.map(k => `${k} = excluded.${k}`).join(", ");
+    this.db.prepare(`INSERT INTO billing_state (user_id, ${cols}) VALUES (?, ${marks}) ON CONFLICT(user_id) DO UPDATE SET ${set}`).run(userId, ...keys.map(k => p[k] ?? null));
+  }
+  /* Lectures being recorded or made that usage does not count yet (shown as "in progress"); a copy or a slides-only lecture is never counted. */
+  inProgress(userId: string) {
+    return this.db.prepare(`SELECT * FROM lectures WHERE user_id = ? AND status IN ('recording', 'processing') AND copied_from IS NULL
+      AND (source <> 'slides' OR recording_file IS NOT NULL) AND id NOT IN (SELECT lecture_id FROM usage) ORDER BY created_at`).all(userId) as unknown as LectureRow[];
+  }
+  setMediaAt(id: string, at = now()) { this.db.prepare("UPDATE lectures SET media_at = ? WHERE id = ?").run(at, id); }
   private tx<T>(fn: () => T): T {
     this.db.exec("BEGIN");
     try { const r = fn(); this.db.exec("COMMIT"); return r; } catch (e) { this.db.exec("ROLLBACK"); throw e; }
