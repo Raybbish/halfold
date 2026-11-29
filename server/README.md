@@ -291,7 +291,9 @@ src/
   index.ts         启动
   app.ts           /api 和前端网页
   routes.ts        第一、二阶段的接口，和课后补传课件
-  library.ts       第三阶段的接口：改标题和课程、编辑笔记、进度、反馈、分享、改删课程、复习包、搜索
+  library.ts       第三阶段的接口：改标题、课程和摘要、进度、反馈、分享、改删课程、复习包、搜索
+  editing.ts       编辑笔记和闪卡：要点（改、加、删、移动、星标、解释）、主题标题、闪卡（API-CHANGES 第 17 节）
+  study.ts         课上标记和课上打的字、向课堂提问、跨课复习
   login.ts         登录：邮箱验证码，或只用邀请码（SIGN_IN）
   account.ts       第四阶段的接口：设置、方案、付款；Stripe 的 webhook
   billing.ts       学生现在是哪个方案、额度、方案卡片、一次付清的 Checkout、Stripe 告诉我们的事（付款、退款、争议）
@@ -310,7 +312,8 @@ src/
   audio.ts         回放：签名链接、Range（录音在 R2 时跳过去）、保留期限；没搬成的录音再搬一次
   stt/             转写服务：elevenlabs.ts、deepgram.ts、切句 lines.ts、对比打分 compare.ts
   notes/           DeepSeek：提示词 prompt.ts、调用 deepseek.ts、整理和校验 normalize.ts、繁简 zh.ts、Catch me up catchup.ts、
-                   补传课件 slides.ts、复习包 pack.ts
+                   补传课件 slides.ts、复习包 pack.ts、提问 ask.ts、改了要点后重写解释 explain.ts；
+                   编辑时按 expect 和 id 找要点、要点的 id、分享时去掉的字段 edits.ts
   slides.ts        PDF 每页的文字
   links/           视频链接：yt-dlp 下载和失败原因 ytdlp.ts、只连公网地址的代理 guard.ts
 scripts/           invite、plan、costs、compare-stt、feedback、move-to-r2

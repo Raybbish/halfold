@@ -85,9 +85,10 @@ test("POST /shared/:id/save: a copy in the reader's course with the same code, w
   assert.equal(mine.detail!.audio, undefined);
   /* The same notes; Ann's own point is in it, but it is not Ben's own ("mine"). */
   const original = s.store.detail(id)!.sections;
-  assert.deepEqual(original[0].points[1], { t: null, text: "Ann's own note.", mine: true, off: false, slide: null });
+  const own = original[0].points[1].id!;
+  assert.deepEqual(original[0].points[1], { t: null, text: "Ann's own note.", mine: true, off: false, slide: null, id: own });
   assert.deepEqual(mine.detail!.sections, original.map(x => ({ ...x, points: x.points.map(({ mine: _m, ...p }) => p) })));
-  assert.deepEqual(mine.detail!.sections[0].points[1], { t: null, text: "Ann's own note.", off: false, slide: null });
+  assert.deepEqual(mine.detail!.sections[0].points[1], { t: null, text: "Ann's own note.", off: false, slide: null, id: own });
   /* The dated alerts come along to Ben's exam radar; the copy is an upload, not live minutes. */
   const home = HomeSchema.parse((await s.call("GET", "/home", { token: ben })).body);
   assert.deepEqual(home.upcoming.map(u => [u.lecture, u.course, u.date]), [[copy.id, "econ1001", "2099-11-26"]]);

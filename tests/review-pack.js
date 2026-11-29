@@ -27,7 +27,7 @@ const PACK = { status: 'ready', hints: [{ t: 18, kind: 'Midterm', text: 'Midterm
         if (!be.made) return j({ status: 'none' });
         be.polls++;
         if (be.polls < be.slow) return j({ status: 'processing' });
-        if (be.fail) { be.made = false; return j({ message: 'Hal could not make the review pack just now. Try again in a moment.' }, 502); }
+        if (be.fail) { be.made = false; return j({ message: 'Halfold could not make the review pack just now. Try again in a moment.' }, 502); }
         return j(PACK);
       }
       return j({ message: 'Not found' }, 404);
@@ -63,7 +63,7 @@ const PACK = { status: 'ready', hints: [{ t: 18, kind: 'Midterm', text: 'Midterm
     await make(page);
     await page.waitForSelector('.toast.bad', { timeout: 10000 }).catch(() => {});
     const t = await page.locator('.toast.bad').last().innerText().catch(() => ''); await page.waitForTimeout(300);
-    check('a pack the server could not make (502): its message, and the page offers to make it again', t === 'Hal could not make the review pack just now. Try again in a moment.' && (await page.locator('#main [data-act=makepack]:text-is("Make review pack")').count()) === 1, t);
+    check('a pack the server could not make (502): its message, and the page offers to make it again', t === 'Halfold could not make the review pack just now. Try again in a moment.' && (await page.locator('#main [data-act=makepack]:text-is("Make review pack")').count()) === 1, t);
   }); }
 
   { const be = { log: [], slow: 1000 }; await open(be, async page => {

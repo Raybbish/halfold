@@ -125,7 +125,7 @@
 - **没有匹配时，返回 `{ "results": [] }`。**
 - **还没有这个接口时，返回 404（或 405、501）。** 前端会在这次访问里不再请求这个接口，搜索框照旧只在浏览器里搜，也不显示错误。其他错误码会显示“暂时无法搜索笔记，请稍后再试”，课堂列表照常可用。
 
-之后可以考虑：搜逐字稿，以及搜中文解释（`zhHant`、`zhHans`）。这两项现在都不搜。
+不带 `find=1` 时，逐字稿和中文解释（`zhHant`、`zhHans`）都不搜，回复照旧。带 `find=1` 的找法（还找主题标题，繁简互搜，可以只找一门课）见第 18 节。
 
 ## 5. INTEGRATION.md 第 9 节“还没做的”现在的情况
 
@@ -218,8 +218,8 @@
 
 ### `updatePoint`、`addPoint`、`deletePoint`
 
-- 只改文字；时间、页码、`off`、中文解释不变。
-- `addPoint` 加在这一节的最后，回 `{ t: null, text, mine: true, off: false, slide: null }`。
+- 只改文字；时间、页码、`off` 不变。（2026-11-29 起：回这条要点，改过的 AI 要点带 `orig`、`edited`，有中文解释的会重写解释，见第 17 节。）
+- `addPoint` 加在这一节的最后，回 `{ t: null, text, mine: true, off: false, slide: null }`（2026-11-29 起多一个 `id`，也可以用 `index` 指定位置，见第 17 节）。
 - 一节的要点删光了，这一节仍然留着（`points: []`），和前端删完后的样子一致，后面各节的序号不变。
 - 找不到这个要点：404，`This note is no longer there. Open the lecture again to see the latest notes.`
 - 笔记还没写好：409。补传课件正在处理时：409，`Sid is putting the notes under the slides. Try again in a minute.`
@@ -575,3 +575,172 @@
 - 设计师稿里服务器没有 `/review`、`/ask` 时的退路（前端逐堂拉取拼复习卡、用 `saveProgress` 存）：后端这次就有这些接口。
 - 写笔记时把标记交给模型。
 - 提问的次数上限（额度规则还在定）。
+
+## 17. 笔记是学生自己的：设计师 11 月 26 日这一轮的后端（2026-11-29）
+
+设计师的 `halfold-notes-editing-2026-11-26.md` 第三、四节，`INTEGRATION.md` 第 2 节“笔记、闪卡、进度”和 3.2。设计师的前端只在 `GET /home` 的 `features` 里有 `"notes2"` 时才用下面这些。现在的 React 前端还没改，照旧只用三个老接口，请求体不变，都还能用。
+
+### 开关
+
+- `GET /home` 多了 `features: ["notes2"]`。没有 `"events"`：用量统计没做，设计师的前端不会发 `/events`。
+
+### `point` 多出的字段
+
+| 字段 | 意思 |
+|---|---|
+| `id` | 8 个字母或数字，一堂课里不重复。新写的笔记每条都有；以前写的笔记在第一次被改时补上。之后一直不变：改文字、移动、补传课件、存成副本都留着。 |
+| `star` | 学生标的重点，只会是 `true`；取消时这个字段就没有了。私人的：分享页和副本里没有。 |
+| `edited`、`orig` | AI 写的要点第一次被改文字时，`orig` 存下原文，`edited: true`。之后再改，`orig` 不变；改回和 `orig` 一样的文字（“恢复原文”），两个字段都去掉。学生自己加的要点（`mine`）没有这两个。分享页和副本里都没有。 |
+| `t` | 学生自己加的要点以前一定是 `t: null`。现在边听录音边写的、从课上打的字放进来的，带 `t`。判断是不是学生自己的，请看 `mine`，不要看 `t`。 |
+
+`card` 多一个可选的 `t`（秒）。`detail.marks` 里可能有 `{ t, kind: "note", text }`。
+
+### 按位置找要点：`expect` 和 `id`
+
+`PATCH /points`、`DELETE /points`、`POST /points/move` 都可以带：
+
+- `expect`：前端认为那条要点开头的 60 个字。服务器拿那条要点的前 60 个字比，**完全一样**才改（不到 60 字的要点，就是整条要一样）。不一样回 409：`These notes were changed somewhere else, so this change was not saved. Open the lecture again to see the latest notes.`，什么都不改。
+- `id`：带了就按 `id` 找，`section`、`index` 不看。另一台设备在上面加了一条，这台的修改也落在对的那条上。找不到这个 `id`（别处删了）回同样的 409。`expect` 照样比。
+- 都不带：和以前一样只按位置。
+
+### 接口
+
+| 请求 | 请求体 | 返回 |
+|---|---|---|
+| `PATCH /lectures/:id/points` | `{section, index}` 加 `text`、`star`、`tr` 三个里的**一个**，可以带 `expect`、`id` | 这条 `point` 现在的样子（200，以前是 204） |
+| `POST /lectures/:id/points` | `{section, text}`，可以带 `index`、`t`、`slide` | 新的 `point`（`mine: true`，带 `id`） |
+| `DELETE /lectures/:id/points` | `{section, index}`，可以带 `expect`、`id` | 204 |
+| `POST /lectures/:id/points/move` | `{section, index, toSection, toIndex}`，可以带 `expect`、`id` | 204 |
+| `PATCH /lectures/:id/sections` | `{section, title}` | 204 |
+| `PATCH /lectures/:id` | `{summary: ["...", "..."]}`，也可以和 `title`、`course` 一起给 | 204 |
+| `POST /lectures/:id/cards` | `{q, a}`，可以带 `t` | 新的 `card` |
+| `PATCH /lectures/:id/cards` | `{index, q, a}` | 这张 `card` |
+| `DELETE /lectures/:id/cards` | `{index}` | 204 |
+| `POST /lectures/:id/marks` | `{t, kind: "note", text}`（`important`、`lost` 照旧） | 204 |
+
+细节：
+
+- **`PATCH /points`**：`text`、`star`、`tr` 没给或给了两个以上：400（`Write the note first.` 或 `Change one thing at a time: the text, the star or the explanation.`）。
+  - `text`：1 到 2000 字。按上面的规则记 `orig`、`edited`。文字和原来一样就什么都不改，照样回这条要点。时间、页码、`off`、星标不变。
+  - `star`：必须是布尔值。`true` 加上，`false` 去掉。
+  - `tr`：学生写的中文解释，最长 2000 字。不存成 `tr` 字段，而是写进 `zhHans`、`zhHant` 两个：看写的字是繁体还是简体，那一种照原样存，另一种用 OpenCC 转（`notes/zh.ts`）。空字符串就是去掉解释。
+- **`POST /points`**：`index` 是插进去的位置，0 到这一节的条数，超过末尾回 409（同上那句）。`t` 是 0 到 12 小时的秒数，存到 0.1 秒。`slide` 必须是这堂课的课件页，否则 400 `That slide is not in this lecture.`。一堂课最多 3000 条要点（409）。
+- **`POST /points/move`**：`toIndex` 是**取出之后**在目标主题里的位置，所以在同一个主题里往下挪一条是 `toIndex = index + 1`。目标主题不存在、`toIndex` 超过末尾：409（同上）。要点挪动时什么都不变（时间、页码、星标、解释都跟着走）。
+- **`PATCH /sections`**：标题 1 到 160 字，连续的空白并成一个空格。主题不存在：404 `This topic is no longer there. Open the lecture again to see the latest notes.`。
+- **`PATCH /lectures/:id` 的 `summary`**：每行去掉首尾空白、连续空白并成一个，空行去掉；最多 10 行（模型写的最多 5 行），每行最多 600 字。空数组就是去掉摘要。笔记还没写好：409 `This lecture has no notes yet.`（只改 `title`、`course` 不受影响）。
+- **闪卡**：问题和答案各 1 到 2000 字；一堂课最多 500 张（409）。`PATCH` 只改 `q`、`a`，位置、`t`、记不记得都不变。`DELETE` 之后后面的卡往前挪一位，`progress.known` 跟着改：删掉的那张从里面去掉，后面的下标减一。所以 `GET /review`、`reviewCount` 和课堂页的“记得”还是指同一些卡。卡不存在：404 `This flashcard is no longer there. Open the lecture again to see its cards.`。
+- **课上打的字**：`text` 1 到 2000 字（和一条要点一样长，所以“放进我的笔记”一定能存）。同一时刻同样的字只留一条。和 `important`、`lost` 一起算每堂课最多 500 个。`GET /lectures/:id` 的 `detail.marks` 里和其他标记一起按时间排；分享页、副本里没有。
+- 上面这些改动在笔记写好之前回 409 `This lecture has no notes yet.`；补传课件对齐期间回 409 `Halfold is putting the notes under the slides. Try again in a minute.`（对齐完会把开始时读到的笔记存回去，这期间的改动会丢）。
+
+### 中文解释跟着文字走
+
+- 一条要点有中文解释、文字又确实变了，服务器在回复之前请模型按新文字重写解释，两种写法，要求和写笔记时一样（`notes/explain.ts`）。回复里就是新的 `zhHans`、`zhHant`，设计师的前端直接接过去。
+- 用回答提问的小模型（`ASK_MODEL`，默认是 Catch me up 的模型，不思考）。每次调用记在 `costs`，stage `explain`，只记长度不记文字；`npm run costs` 多了一列“改笔记后重写解释”。
+- 最多等 8 秒。模型出错或超时，文字照样存，解释保持原样，学生可以自己改解释那一行。所以改有解释的要点，这个请求会多等一两秒；前端的队列是一个回来再发下一个，页面上会多显示一会儿“正在保存”。
+- 学生自己写过的解释，改了文字之后也会被重写：解释跟着最新的文字走。没有解释的要点不调用模型。
+
+### 分享页和副本
+
+- `GET /shared/:id` 的 `detail` 不带 `star`、`edited`、`orig`，也不带 `marks`（包括课上打的字）、`progress`、`audio`。学生自己加的要点还在（和以前一样），文字是改过之后的。`id` 留着（随机的，看不出什么）。
+- `POST /shared/:id/save` 存的副本同样去掉 `star`、`edited`、`orig`（以前就去掉 `mine`）。
+- 为什么连 `orig`、`edited` 也去掉：分享出去的是这位同学现在的笔记。AI 原来怎么写、哪里被改过，是作者自己的事，读者也用不上“恢复原文”。
+
+### 补传课件
+
+- 重新对齐课件时，模型只看老师讲的要点（AI 写的、带时间的，按改过之后的文字）。学生自己的要点，不管有没有 `t`，都不给模型，也不动。每条要点除了 `slide`、`off` 什么都不变：`id`、`star`、`edited`、`orig`、文字、解释都留着。主题标题和摘要也留着。这些都有测试（`server/test/notes2.test.ts`）。
+
+### 错误信息里的 “Hal”
+
+服务器的句子里 “Hal” 都改成了 “Halfold”：`Halfold is putting the notes under the slides. Try again in a minute.`、`Halfold is already putting the notes under slides for this lecture.`、`Halfold is still reading the slides. Add the recording when the study pack is ready.`、`Halfold could not sum up the last few minutes just now. Try again in a moment.`、`Halfold could not answer that just now. Try again in a moment.`、`Halfold could not make the review pack just now. Try again in a moment.`。`src/i18n/zh.ts` 里有翻译的两句跟着改了键。界面上的文字（“Hal is writing your notes”等）和 Catch me up 的回复内容没动。
+
+### 没做的
+
+- **课上打的字不会自动放进笔记**（设计师第四节第 3 条建议这样做）。笔记会通过链接分享出去，学生课上随手打的字（比如“下课问老师能不能延期”）不该在学生没选的情况下出现在分享页上。设计师的前端有“放进我的笔记”按钮，按了就是一次 `POST /points`（带 `index` 和 `t`），之后就是学生自己的要点，会被分享。写笔记时也还没有把这些字交给模型当提示。
+- `events`（用量统计）。
+- 搜索扩展（按课程、搜主题标题和逐字稿、繁简互搜）：后来按“在笔记里找”页面要的样子做了，见第 18 节。
+- AI 写的闪卡还不带 `t`（要改提示词）。
+- 只有课件的学习包补了录音之后，会按普通课堂重新写笔记；学生在学习包上的改动、星标和自己加的要点不会带过去（和以前一样）。
+
+## 18. 在笔记里找：`GET /search?find=1`（2026-11-29）
+
+设计师 11 月 26 日这一轮的 “Find in your notes” 页面（`#/find`、`#/find/<courseId>`，设计师源码 `67-find.js`）。那个页面现在是一堂一堂地取课（最多 80 堂，每次 4 堂），在浏览器里找。这个接口在服务器上用同样的规则找，一次请求就够。现在的 React 前端只发 `q`，拿到的还是第 4 节的回复，一点没变。
+
+### 请求
+
+| `api` 函数（建议） | 请求 | 返回 |
+|---|---|---|
+| `findInNotes(q, courseId?)` | `GET /search?find=1&q=<查询>`，可以加 `&course=<courseId>` | `{ results, lectures, more? }` |
+
+- `find=1`：用下面的找法和回复。不带 `find`（或不是 `1`），就是第 4 节原来的找法和回复。
+- `course`：只找这门课。不是这个学生的课程、或者课程不存在，回 404 `This course does not exist.`。不带 `find=1` 也能用，第 4 节的回复就只有这门课的要点。
+- `q`：和第 4 节一样，只看前 200 个字，按空白分词。
+- 回复里没有 `lectures`，说明服务器还不认 `find=1`（老服务器不管这个参数，回的是第 4 节的回复）。前端可以退回逐堂取课的做法。
+
+### 找法（和设计师的 `runFind()` 一样）
+
+- 找三种地方：要点（原文和中文解释，`zhHans`、`zhHant` 都看）、主题标题、逐字稿的每一句。
+- 每个词都要出现在**同一处**（一条要点的原文和解释算一处），顺序不限，不必相连，不分大小写。
+- **繁简互搜**：一个字的繁体和简体算同一个字。`机会成本` 能找到 `機會成本`，`系` 能找到 `係`，反过来也一样。
+  - 做法：服务器第一次搜的时候，用 OpenCC（`hk` → `cn`）把每个汉字各转一次，约 20 毫秒。转成同一个简体字的，算同一个字（`notes/zh.ts` 的 `findPatterns`）。笔记和逐字稿本身不转，所以每次搜都不用把它们过一遍 OpenCC。
+  - 按字转，不按词转，和设计师的 `t2s` 一样。所以 OpenCC 单独转一个字时不改的，不算同一个字，比如 `著` 和 `着`。
+- 课堂标题里每个词都有，这堂课也算找到，哪怕课里一处都没有（`n: 0`）。和设计师的页面一样，只看标题，不看课程编号。
+- 找的是 `GET /lectures/:id` 显示的笔记：
+  - 改过的要点按改过之后的文字找，学生自己加的也找，删掉的要点和课堂找不到。
+  - 只有课件的学习包补了录音、笔记正在重写的时候，`GET /lectures/:id` 没有笔记，这里也不找。
+  - 补传课件对齐期间，笔记照常显示，也照常找。
+  - 还在录音、笔记还没写好的课，没有东西可找。
+- 只找这个学生自己的课。
+
+### 回复
+
+```json
+{
+  "results": [
+    { "lecture": "L2", "kind": "topic", "text": "Opportunity cost", "t": 200, "section": 1 },
+    { "lecture": "L2", "kind": "note", "text": "Opportunity cost is the next best thing you give up.", "t": 252,
+      "section": 1, "index": 0, "id": "mjm6c221", "zhHans": "机会成本是你放弃的次佳选择。", "zhHant": "機會成本是你放棄的次佳選擇。",
+      "off": false, "mine": false, "star": true },
+    { "lecture": "L2", "kind": "said", "text": "機會成本 opportunity cost.", "t": 250 }
+  ],
+  "lectures": [{ "lecture": "L2", "n": 3 }, { "lecture": "L1", "n": 0 }]
+}
+```
+
+- `lectures`：找到的每一堂课，新的在前（和第 4 节一样，按建课时间排）。`n` 是这堂课一共找到几处，只有标题对上的课是 `n: 0`。页面上 “`n` places in `m` lectures” 里的 `n` 是各堂 `n` 的和，`m` 是 `lectures` 的条数。
+- `results`：按 `lectures` 的顺序，一堂课接一堂课，每堂最多 6 处。同一堂课里先是主题，然后是要点（按笔记顺序），最后是逐字稿（按时间），和 `runFind()` 的顺序一样。设计师的页面每堂课只显示 6 处，后面是 “＋ n more in this lecture”（这里的 n = 这堂课的 `n` 减 6），点了打开那堂课的逐字稿搜索，不用再问服务器。
+- 最多 80 堂课（设计师的页面也最多看 80 堂），所以 `results` 最多 480 条。超过 80 堂时只给最新的 80 堂，再加一个 `more: true`。
+- 每一处的字段：
+
+| 字段 | 意思 |
+|---|---|
+| `kind` | `note` 要点，`topic` 主题标题，`said` 逐字稿的一句 |
+| `lecture` | 课堂的 `id` |
+| `text` | 要点的原文，或主题标题，或逐字稿的那一句 |
+| `t` | 秒。要点：它的 `t`（学生自己加的、只有课件的学习包里的，是 `null`）。主题：它的 `start`，只有课件的学习包（`detail.kind: "slides"`）是 `null`。逐字稿：那一句的 `t` |
+| `section` | 要点和主题：第几个主题，从 0 数，就是 `detail.sections` 的下标 |
+| `index` | 要点：主题里的第几条，从 0 数。设计师 `pendingOpen` 里的 `note: [section, index]` 就是这两个数 |
+| `id` | 要点：它的 `id`（第 17 节）。以前写的笔记，在第一次被改之前要点没有 `id`，这时回复里也没有 |
+| `zhHans`、`zhHant` | 要点：查询里有词出现在中文解释里，才给，两种写法都给。设计师的页面会在原文下面显示学生选的那种写法，并标出找到的词。只在原文里找到时，没有这两个字段 |
+| `off`、`mine`、`star` | 要点：一定有，都是布尔值，意思和课堂页一样。`off`：课上讲了、课件上没有。`mine`：学生自己加的，页面显示 “Your note”。`star`：学生标的重点 |
+
+- 什么都没找到，或者 `q` 是空的：`{ "results": [], "lectures": [] }`。
+- 要登录（401）。
+
+### 为什么这样定
+
+- **加参数，不另开路径**：现在的 React 前端只发 `q`，回复不变。`src/types.ts` 的 `NoteHit`、`SearchReply` 只加了可选字段，所以现在的前端代码一行都不用改。
+- **每堂 6 处、最多 80 堂**：页面显示的就是这么多；“more in this lecture” 打开的是那堂课自己的逐字稿搜索。`n` 让页面算得出还有几处没显示。
+- **快慢**：实测一个很重的账号，80 堂 90 分钟的课，每堂 1500 句逐字稿、120 条带中文解释的要点，一共 14 MB，一次约 50 毫秒，大部分时间花在 SQLite 取 JSON 上。普通的学生只要几毫秒。设计师的页面在打字停顿 0.18 秒之后才找，一次停顿发一个请求就够了。
+- **繁简按字对**：原因见上面“找法”。如果给每条文字都跑一遍 OpenCC，同一个重账号一次要 150 毫秒以上，而且这段时间服务器别的请求都要等。
+
+### 测试
+
+`server/test/find.test.ts` 新增 5 个测试，分别覆盖：
+
+- 三种地方和各自的位置，新的课在前，星标、学生自己加的（带不带 `t`）、改过的、删掉的要点和课；
+- 繁简互搜：要点原文、模型写的和学生写的解释、主题、课堂标题、逐字稿；解释只在找到词时才给；
+- 按课程找；别人的课程（带不带 `find=1`）和不存在的课程都回 404；另一个学生的课永远找不到；
+- 每堂课 6 处和 `n`、只有标题对上的课、80 堂和 `more`；
+- 只有课件的学习包（时间是 `null`）、正在重写的笔记、补传课件对齐中、还在录音的课。
+
+`search.test.ts` 没改，第 4 节的回复照旧。

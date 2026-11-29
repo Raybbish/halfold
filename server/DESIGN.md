@@ -301,8 +301,8 @@
 | 接口 | 行为 |
 |---|---|
 | `PATCH /lectures/:id` `{title}` / `{course}` | 两种都支持（API-CHANGES 第 1 节），一起给也行。标题 1 到 200 字。`course` 必须是自己的课程，否则 404。id、分享链接、进度、录音都不变；`upcoming` 的课程编号跟着变（`GET /home` 通过课堂查课程编号） |
-| `PATCH /lectures/:id/points` `{section, index, text}` | 只改文字；时间、页码、`off`、中文解释都不动（前端改完也是只换文字） |
-| `POST /lectures/:id/points` `{section, text}` | 加在这一节最后，回 `{t: null, text, mine: true, off: false, slide: null}` |
+| `PATCH /lectures/:id/points` `{section, index, text}` | 只改文字；时间、页码、`off` 都不动。2026-11-29 起也收 `star`、`tr`、`expect`、`id`，回这条要点，改了文字会重写中文解释：见 API-CHANGES 第 17 节和 `src/editing.ts` |
+| `POST /lectures/:id/points` `{section, text}` | 加在这一节最后，回 `{t: null, text, mine: true, off: false, slide: null, id}`；带 `index` 时插在那里（API-CHANGES 第 17 节） |
 | `DELETE /lectures/:id/points` `{section, index}` | 删掉。一节删空了也留着（`points: []`），后面几节的序号不变；前端删完也是这样 |
 | 编辑笔记共同的 | 要点按“第几节第几个”定位（INTEGRATION 第 2 节），所以顺序不能变：新加的放在最后，空的节保留。找不到回 404“This note is no longer there. Open the lecture again...”。文字 1 到 2000 字（前端限 600）。笔记没写好回 409；补传课件处理中回 409“Sid is putting the notes under the slides. Try again in a minute.”，这样处理完写回的笔记不会盖掉刚改的 |
 | `PUT /lectures/:id/progress` `{known, quizScore}` | 存下来，`GET /lectures/:id` 的 `detail.progress.known` 就是它（去重、排序）。`quizScore` 为 `null`（这次没做完测验）时保留上一次的分数。分数目前只存不用（`week` 没做） |
@@ -366,6 +366,7 @@
 - `q` 按空白切成词，转小写（前端已经转过），每个词都要出现在要点里，顺序不限，不必相连。最长 200 字。空的回 `{results: []}`。
 - 新的课在前，同一堂课按笔记里的顺序，最多 20 条。
 - 实现：SQLite 的 `json_each` 从存好的 `detail` 里逐条取出要点，用 JS 比对（SQLite 的 `lower()` 只管 ASCII）。不另建索引表：一个学生几百堂课、几万条要点，一次也就几毫秒，而且编辑、补传课件、存副本都不用多维护一份数据。以后量大了可以换成 FTS5。
+- `course=<id>` 只找一门课（不是自己的课程回 404）。`find=1` 是设计师 “Find in your notes” 页面的找法（API-CHANGES 第 18 节，`src/find.ts`，测试在 `find.test.ts`）：也找中文解释、主题标题和逐字稿，繁简互搜，回复按课堂分组，每堂最多 6 处，最多 80 堂。繁简按字对：OpenCC 只在第一次搜时把每个汉字转一次，查询里的每个字变成“转成同一个简体字的所有字”，笔记本身不转（每次都给全部文字跑 OpenCC，一个 14 MB 的账号一次要 150 毫秒以上，现在约 50 毫秒，大多是 SQLite 取 JSON）。也还是不建索引表。
 
 ## 数据库
 
