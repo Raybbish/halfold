@@ -9,7 +9,7 @@ import { createHmac } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { loadConfig } from "../src/config";
 import { createPayments } from "../src/pay/stripe";
-import { PlansSchema } from "../src/shapes";
+import { HomeSchema, PlansSchema } from "../src/shapes";
 import { addDays, localDate } from "../src/time";
 import { termUntil } from "../src/billing";
 import { setup, type TestServer } from "./helpers";
@@ -181,6 +181,51 @@ test("test mode: a paid Checkout this database never saw is adopted from its met
   assert.equal((await fake.send(s, "checkout.session.completed", paid)).status, 200);
   await fake.send(s, "charge.dispute.closed", { id: "dp_1", object: "dispute", status: "lost", payment_intent: "pi_elsewhere" });
   assert.equal((await plans()).current, "free");
+});
+
+/* A top up of the balance through the real client: Checkout with the test card, the webhook, refunds from the Dashboard. */
+test("test mode: a top up is paid in Checkout and added once; refunds from the Dashboard take it back, also of a payment the server never heard of", async t => {
+  const { fake, s, token, me } = await withStripe(t);
+  const balance = async () => HomeSchema.parse((await s.call("GET", "/home", { token })).body).billing!.payg.balance;
+  const top = (amount: number) => s.call("POST", "/billing/topup", { token, json: { amount }, headers: { Origin: ORIGIN } });
+  const ledger = () => s.store.db.prepare("SELECT kind, cents, ref FROM money WHERE user_id = ? ORDER BY id").all(me).map(r => [r.kind, r.cents, r.ref]);
+  const r = await top(118);
+  assert.equal(r.status, 200); assert.equal(r.body.url, "https://checkout.stripe.com/c/pay/cs_test_1");
+  const made = fake.seen[0].body, price = made.line_items["0"].price_data;
+  assert.deepEqual([made.mode, price.unit_amount, price.currency, price.product_data.name, made.success_url, made.cancel_url, made.customer_email],
+    ["payment", "11800", "hkd", "Halfold balance, HK$118", ORIGIN + "/#/plan", ORIGIN + "/#/plan", "ann@example.edu"]);
+  assert.deepEqual(made.metadata, { user: me, kind: "topup", amount: "11800" });
+  assert.deepEqual(made.payment_intent_data.metadata, made.metadata);
+  assert.equal(await balance(), 0);
+
+  /* Paid on Stripe's page; the student comes back before any webhook: GET /home asks Stripe. The webhook after it adds nothing. */
+  fake.pay("cs_test_1");
+  assert.equal(await balance(), 118);
+  const paid = { id: "cs_test_1", object: "checkout.session", status: "complete", payment_status: "paid", mode: "payment", payment_intent: "pi_test_1", metadata: made.metadata };
+  assert.equal((await fake.send(s, "checkout.session.completed", paid)).status, 200);
+  assert.equal(await balance(), 118);
+  /* Part of it given back from the Dashboard, then the rest. */
+  assert.equal((await fake.send(s, "charge.refunded", fake.refund("pi_test_1", 3000))).status, 200);
+  assert.equal(await balance(), 88);
+  assert.equal((await fake.send(s, "charge.refunded", fake.refund("pi_test_1"))).status, 200);
+  assert.equal(await balance(), 0);
+  assert.equal(s.store.checkout("cs_test_1")!.returned, 1);
+
+  /* Paid, but neither the webhook nor the student came back: the refund is the first news. The top up is added, then
+     taken back; the webhook that comes late adds nothing. */
+  assert.equal((await top(50)).status, 200);
+  fake.pay("cs_test_2");
+  assert.equal((await fake.send(s, "charge.refunded", fake.refund("pi_test_2"))).status, 200);
+  assert.equal(s.store.checkout("cs_test_2")!.status, "complete");
+  await fake.send(s, "checkout.session.completed", { ...paid, id: "cs_test_2", payment_intent: "pi_test_2" });
+  assert.equal(await balance(), 0);
+  assert.deepEqual(ledger(), [["topup", 11800, "cs_test_1"], ["refund", -3000, "pi_test_1"], ["refund", -8800, "pi_test_1"], ["topup", 5000, "cs_test_2"], ["refund", -5000, "pi_test_2"]]);
+
+  /* A top up paid through another copy of the server: adopted from its metadata, added once. */
+  const elsewhere = { ...paid, id: "cs_elsewhere", payment_intent: "pi_elsewhere", metadata: { user: me, kind: "topup", amount: "2000" } };
+  await fake.send(s, "checkout.session.completed", elsewhere); await fake.send(s, "checkout.session.completed", elsewhere);
+  assert.deepEqual([s.store.checkout("cs_elsewhere")!.kind, s.store.checkout("cs_elsewhere")!.amount], ["topup", 2000]);
+  assert.equal(await balance(), 20);
 });
 
 test("test mode: the webhook takes events signed with the endpoint's secret and refuses others", async t => {

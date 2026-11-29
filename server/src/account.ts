@@ -1,6 +1,6 @@
-/* Phase 4: the student's settings, plans and payment (reference/INTEGRATION.md sections 2 and 3.4, API-CHANGES.md
-   sections 8 and 17), and Stripe's webhook. The logic of billing is in billing.ts, signing in in login.ts. Paths are
-   under /api. */
+/* Phase 4: the student's settings, plans and payment: the semester pass, pay as you go and its top ups
+   (reference/INTEGRATION.md sections 2 and 3.4, API-CHANGES.md sections 8 and 17), and Stripe's webhook. The logic of
+   billing is in billing.ts, signing in in login.ts. Paths are under /api. */
 import { Hono, type Context } from "hono";
 import type { Plans, UrlReply } from "../../src/types";
 import { CLASS_LANGUAGES } from "./config";
@@ -46,6 +46,24 @@ export function accountRoutes(deps: Deps) {
     if (!planId) fail(400, "Choose a plan.");
     if (planId === "term") return c.json<UrlReply>({ url: await billing.buyTerm(store.user(c.get("user").id)!, webBase(c, deps)) });
     return fail(404, "This plan does not exist. Reload the page to see the plans.");
+  });
+
+  /* Pay as you go, from a balance added first (billing.ts setPayg, topUp). {method: "balance"} (or no method) turns it
+     on -> {url: null}: nothing to pay until money is added. Any other method ("card") is 400: no card is kept. */
+  r.post("/billing/payg", async c => {
+    billing.setPayg(c.get("user").id, true, (await jsonBody(c)).method);
+    return c.json<UrlReply>({ url: null });
+  });
+  /* Off: the balance stays for later; the student is back on the free plan (or stays on a semester pass). */
+  r.delete("/billing/payg", c => {
+    billing.setPayg(c.get("user").id, false);
+    return c.body(null, 204);
+  });
+  /* {amount}: whole currency units, plans.json payg.minTopUp to maxTopUp -> {url}: Stripe Checkout, and back to #/plan.
+     url is null when payments are not set up. The balance grows when Stripe says it is paid. */
+  r.post("/billing/topup", async c => {
+    const amount = (await jsonBody(c)).amount;
+    return c.json<UrlReply>({ url: await billing.topUp(store.user(c.get("user").id)!, amount, webBase(c, deps)) });
   });
 
   return r;

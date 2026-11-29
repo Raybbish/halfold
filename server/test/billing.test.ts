@@ -1,14 +1,17 @@
 /* Billing by weekly free time (2026-11-29, docs/superpowers/specs/2026-11-29-billing-design.md) with plans.json as
    committed: GET /home billing, what a lecture uses and in which week, what is refused (402 and 429 with a reason),
-   GET /plans, how long recordings are kept, and plans.json itself. Buying the semester pass is tested here (the real
-   Stripe client against a fake Stripe: stripe-flow.test.ts); topping up a balance is not here yet. Time is moved by changing lectures.created_at / media_at in the
-   database and by passing `at` to Billing. */
+   GET /plans, how long recordings are kept, and plans.json itself. Buying the semester pass and topping up the balance
+   for pay as you go are tested here against StubPayments (the real Stripe client against a fake Stripe:
+   stripe-flow.test.ts). Time is moved by changing lectures.created_at / media_at in the database and by passing `at` to
+   Billing. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { ErrorReplySchema, HomeSchema, PlansSchema } from "../src/shapes";
+import { ErrorReplySchema, HomeSchema, PlansSchema, UrlReplySchema } from "../src/shapes";
 import type { CheckoutInfo } from "../src/pay/stripe";
+import type { UsageRow } from "../src/db";
+import { HttpError } from "../src/http/errors";
 import { addDays, sweepAudio } from "../src/audio";
 import { localDate, monthOf, shortDate, startOfDay, weekOf } from "../src/time";
 import { money, readPlans, semesterOf, symbol, termEndsOn } from "../src/plans";
@@ -531,6 +534,397 @@ test("semester pass: when it ends the student is back on the free plan, or on pa
   s.store.setBillingState(me, { payg_on: 0 });
   assert.equal(s.billing.planOf(me, after), "free");
   assert.equal(s.billing.view(me, after).plan, "free");
+});
+
+/* ---------- pay as you go ---------- */
+const payg = (s: TestServer, token: string, json: unknown) => s.call("POST", "/billing/payg", { token, json });
+const topUp = (s: TestServer, token: string, amount: unknown) => s.call("POST", "/billing/topup", { token, json: { amount }, headers: { Origin: ORIGIN } });
+/* `amount` (HK$) added to the balance: a top up paid in Checkout, and Stripe's webhook saying so. */
+async function added(s: TestServer, token: string, amount: number) {
+  const r = await topUp(s, token, amount);
+  assert.equal(r.status, 200, r.text);
+  return payFor(s, String(r.body.url).split("/").pop()!);
+}
+const charged = (u: UsageRow) => ({ covered: u.covered, free_seconds: u.free_seconds, paid_seconds: u.paid_seconds, debt_seconds: u.debt_seconds, amount_cents: u.amount_cents });
+/* The lecture's lines in the money table (its charge, negative). */
+const lectureMoney = (s: TestServer, id: string) => s.store.db.prepare("SELECT cents FROM money WHERE kind = 'lecture' AND ref = ?").all(id).map(r => Number(r.cents));
+const moneyOf = (s: TestServer, userId: string, kind: string) =>
+  s.store.db.prepare("SELECT cents, ref FROM money WHERE user_id = ? AND kind = ? ORDER BY id").all(userId, kind).map(r => ({ cents: Number(r.cents), ref: r.ref }));
+/* 10:00 in Hong Kong on a day. */
+const tenOn = (s: TestServer, day: string) => new Date(startOfDay(day, s.config.timezone).getTime() + 10 * 3600_000);
+/* As if the lecture's recording had arrived at `at`: counted again, in the week and month of `at`. */
+const arrived = (s: TestServer, id: string, at: Date) => { s.store.setMediaAt(id, at.toISOString()); s.billing.counted(id, at); return s.store.usage(id)!; };
+const refused = (status: number, reason: string) => (e: unknown) => e instanceof HttpError && e.status === status && e.reason === reason;
+const until = async (ok: () => boolean) => { for (let i = 0; i < 400 && !ok(); i++) await new Promise(r => setTimeout(r, 5)); assert.ok(ok()); };
+
+test("pay as you go: turning it on with method card is 400; with balance it is on and nothing is paid yet", async t => {
+  const s = setup({ realPlans: true }); t.after(() => s.close());
+  const token = await s.signIn(), me = uid(s);
+  const card = await payg(s, token, { method: "card" });
+  assert.equal(card.status, 400);
+  assert.equal(isError(card).message, "Pay as you go works by adding money first: choose Add money.");
+  for (const method of ["Balance", "", 1, null]) assert.equal((await payg(s, token, { method })).status, 400, JSON.stringify(method));
+  assert.equal(s.store.billingState(me).payg_on, 0);
+
+  const before = Date.now(), on = await payg(s, token, { method: "balance" });
+  assert.equal(on.status, 200);
+  assert.deepEqual(UrlReplySchema.parse(on.body), { url: null });
+  const st = s.store.billingState(me);
+  assert.equal(st.payg_on, 1);
+  assert.ok(Date.parse(st.payg_since!) >= before - 1000 && Date.parse(st.payg_since!) <= Date.now(), st.payg_since!);
+  const b = await billing(s, token);
+  assert.deepEqual([b.plan, b.payg.method, b.payg.balance, b.payg.monthSeconds, b.payg.monthAmount], ["payg", "balance", 0, 0, 0]);
+  assert.equal(s.payments.requests.length, 0, "nothing to pay, no Checkout");
+  assert.deepEqual(moneyOf(s, me, "topup"), []);
+  /* On again (no method given counts as the balance): still on since the first time. A card while on: 400, still on. */
+  assert.equal((await payg(s, token, {})).status, 200);
+  assert.equal(s.store.billingState(me).payg_since, st.payg_since);
+  assert.equal((await payg(s, token, { method: "card" })).status, 400);
+  assert.equal(s.store.billingState(me).payg_on, 1);
+});
+
+test("top up: amount outside 20..2000 or not a whole number is 400; HK$118 opens a Checkout for 11800 cents and turns pay as you go on", async t => {
+  const s = setup({ realPlans: true }); t.after(() => s.close());
+  const token = await s.signIn(), me = uid(s);
+  for (const amount of [19, 2001, 0, -118, 118.5, "118", null, true, [118]]) {
+    const r = await topUp(s, token, amount);
+    assert.equal(r.status, 400, JSON.stringify(amount));
+    assert.equal(isError(r).message, "Choose a whole amount from HK$20 to HK$2000.");
+  }
+  assert.equal((await s.call("POST", "/billing/topup", { token, json: {} })).status, 400);
+  assert.deepEqual([s.payments.requests.length, s.store.billingState(me).payg_on], [0, 0]);
+
+  const r = await topUp(s, token, 118);
+  assert.equal(r.status, 200);
+  assert.deepEqual(UrlReplySchema.parse(r.body), { url: "https://checkout.stripe.test/cs_test_1" });
+  assert.deepEqual(s.payments.requests, [{
+    productName: "Halfold balance, HK$118", currency: "hkd", amount: 11800,
+    successUrl: ORIGIN + "/#/plan", cancelUrl: ORIGIN + "/#/plan", userId: me, email: null,
+    metadata: { user: me, kind: "topup", amount: "11800" }
+  }]);
+  const row = s.store.checkout("cs_test_1")!;
+  assert.deepEqual([row.card, row.kind, row.amount, row.plan, row.status, row.user_id], ["topup", "topup", 11800, null, "open", me]);
+  assert.equal(s.store.billingState(me).payg_on, 1);
+  const b = await billing(s, token);
+  assert.deepEqual([b.plan, b.payg.method, b.payg.balance], ["payg", "balance", 0], "nothing is added before it is paid");
+  /* The smallest and the largest. Each closes the Checkout still open before it, so only the latest can be paid. */
+  assert.equal((await topUp(s, token, 20)).status, 200);
+  assert.equal((await topUp(s, token, 2000)).status, 200);
+  assert.deepEqual(s.payments.requests.map(q => [q.productName, q.amount]), [["Halfold balance, HK$118", 11800], ["Halfold balance, HK$20", 2000], ["Halfold balance, HK$2000", 200000]]);
+  assert.deepEqual(s.payments.expired, ["cs_test_1", "cs_test_2"]);
+
+  /* Stripe cannot be reached: 502, and nothing is turned on. Without a Stripe key: { url: null }, nothing stored. */
+  const ben = await s.signIn("CODE-B"), benId = uid(s, "CODE-B");
+  s.payments.error = new Error("Stripe 500: busy");
+  assert.equal((await topUp(s, ben, 50)).status, 502);
+  assert.equal(s.store.billingState(benId).payg_on, 0);
+  s.payments.error = null;
+  const off = setup({ realPlans: true, payments: false }); t.after(() => off.close());
+  const r2 = await topUp(off, await off.signIn(), 50);
+  assert.deepEqual([r2.status, r2.body], [200, { url: null }]);
+  assert.equal(off.store.openCheckouts(uid(off), ago(1)).length, 0);
+});
+
+test("top up: paid once however often Stripe says so (webhook twice, and the student coming back meanwhile)", async t => {
+  const s = setup({ realPlans: true }); t.after(() => s.close());
+  const token = await s.signIn(), me = uid(s);
+  await topUp(s, token, 118);
+  assert.equal((await billing(s, token)).payg.balance, 0);
+  const info = s.payments.pay("cs_test_1");
+  const paid = { id: "cs_test_1", object: "checkout.session", status: "complete", payment_status: "paid", payment_intent: info.paymentIntent, metadata: info.metadata };
+  /* The webhook, the student back on the home page (which asks Stripe about the open Checkout), and the webhook again, at once. */
+  const [first, , again] = await Promise.all([webhook(s, "checkout.session.completed", paid), billing(s, token), webhook(s, "checkout.session.completed", paid)]);
+  assert.deepEqual([first.status, again.status], [200, 200]);
+  assert.equal(s.store.balanceCents(me), 11800);
+  assert.deepEqual(moneyOf(s, me, "topup"), [{ cents: 11800, ref: "cs_test_1" }]);
+  assert.deepEqual([s.store.checkout("cs_test_1")!.status, s.store.checkout("cs_test_1")!.payment_intent], ["complete", "pi_test_1"]);
+  /* Later news of it gives nothing either; the home page no longer asks about it. */
+  await webhook(s, "checkout.session.async_payment_succeeded", paid);
+  const asked = s.payments.fetched.length;
+  assert.equal((await billing(s, token)).payg.balance, 118);
+  assert.equal(s.payments.fetched.length, asked);
+
+  /* No webhook yet: the student comes back and GET /home asks Stripe; the webhook that comes after gives nothing. */
+  await topUp(s, token, 50); s.payments.pay("cs_test_2");
+  assert.equal((await billing(s, token)).payg.balance, 168);
+  await webhook(s, "checkout.session.completed", { ...paid, id: "cs_test_2", payment_intent: "pi_test_2" });
+  assert.equal(s.store.balanceCents(me), 16800);
+  /* A payment that takes time (complete, unpaid): added when it succeeds; one that fails, or a Checkout that expires, adds nothing. */
+  await topUp(s, token, 20); s.payments.pay("cs_test_3", { paymentStatus: "unpaid" });
+  await webhook(s, "checkout.session.completed", { ...paid, id: "cs_test_3", payment_status: "unpaid", payment_intent: "pi_test_3" });
+  assert.equal(s.store.balanceCents(me), 16800);
+  await webhook(s, "checkout.session.async_payment_succeeded", { ...paid, id: "cs_test_3", payment_intent: "pi_test_3" });
+  assert.equal(s.store.balanceCents(me), 18800);
+  await topUp(s, token, 20); s.payments.pay("cs_test_4", { paymentStatus: "unpaid" });
+  await webhook(s, "checkout.session.async_payment_failed", { ...paid, id: "cs_test_4", payment_status: "unpaid", payment_intent: "pi_test_4" });
+  await topUp(s, token, 20);
+  await webhook(s, "checkout.session.expired", { id: "cs_test_5", object: "checkout.session", status: "expired", payment_status: "unpaid", metadata: info.metadata });
+  assert.deepEqual([s.store.checkout("cs_test_4")!.status, s.store.checkout("cs_test_5")!.status], ["failed", "expired"]);
+  assert.equal(s.store.balanceCents(me), 18800);
+  assert.deepEqual(moneyOf(s, me, "topup").map(m => m.ref), ["cs_test_1", "cs_test_2", "cs_test_3"]);
+});
+
+test("pay as you go: free time first, then HK$4 an hour from the balance, by the cent", async t => {
+  const s = setup({ realPlans: true }); t.after(() => s.close());
+  const token = await s.signIn(), me = uid(s);
+  await added(s, token, 50);
+  lasting(s, 3600);
+  const first = await readyLecture(s, token), courseId = s.store.lecture(first)!.course_id;
+  assert.deepEqual(charged(s.store.usage(first)!), { covered: "payg", free_seconds: 3600, paid_seconds: 0, debt_seconds: 0, amount_cents: 0 });
+  assert.equal(s.store.balanceCents(me), 5000);
+  /* 90 minutes, with 30 minutes of free time left: an hour from the balance, HK$4. */
+  lasting(s, 5400);
+  const second = await readyLecture(s, token, { courseId });
+  assert.deepEqual(charged(s.store.usage(second)!), { covered: "payg", free_seconds: 1800, paid_seconds: 3600, debt_seconds: 0, amount_cents: 400 });
+  assert.deepEqual(lectureMoney(s, second), [-400]);
+  assert.equal(s.store.balanceCents(me), 4600);
+  /* Rounded to the cent: 601 seconds at HK$4 an hour is HK$0.6678, 67 cents. */
+  lasting(s, 601);
+  const third = await readyLecture(s, token, { courseId });
+  assert.deepEqual(charged(s.store.usage(third)!), { covered: "payg", free_seconds: 0, paid_seconds: 601, debt_seconds: 0, amount_cents: 67 });
+  assert.equal(s.store.balanceCents(me), 4533);
+  const b = await billing(s, token);
+  assert.deepEqual([b.plan, b.free.leftSeconds, b.payg.balance, b.payg.monthSeconds, b.payg.monthAmount], ["payg", 0, 45.3, 4201, 4.7]);
+});
+
+test("pay as you go: the month stops at HK$118; the next lecture that month costs nothing; a new month starts again", async t => {
+  const s = setup({ realPlans: true }); t.after(() => s.close());
+  const token = await s.signIn(), me = uid(s);
+  await added(s, token, 236);
+  /* 15-hour lectures, each in its own week of October 2026 and one in November: 1.5 hours free, 13.5 hours at HK$4 (HK$54). */
+  lasting(s, 54000);
+  const ids: string[] = [], rows: UsageRow[] = [];
+  for (const day of ["2026-10-05", "2026-10-12", "2026-10-19", "2026-10-26", "2026-11-02"]) {
+    const id = await readyLecture(s, token);
+    ids.push(id); rows.push(arrived(s, id, tenOn(s, day)));
+  }
+  assert.deepEqual(rows.map(u => [u.month, u.free_seconds, u.paid_seconds, u.debt_seconds, u.amount_cents]), [
+    ["2026-10", 5400, 48600, 0, 5400], ["2026-10", 5400, 48600, 0, 5400],
+    ["2026-10", 5400, 48600, 0, 1000],   // HK$10 reaches the ceiling; the rest of the lecture costs nothing
+    ["2026-10", 5400, 48600, 0, 0],      // past the ceiling, whatever the balance
+    ["2026-11", 5400, 48600, 0, 5400]]);
+  assert.equal(s.store.balanceCents(me), 23600 - 17200);
+  /* Counted again (its length read again): still within the ceiling. */
+  arrived(s, ids[2], tenOn(s, "2026-10-19"));
+  assert.equal(s.store.usage(ids[2])!.amount_cents, 1000);
+  assert.equal(s.store.balanceCents(me), 6400);
+  const oct = s.billing.view(me, tenOn(s, "2026-10-30")).payg, nov = s.billing.view(me, tenOn(s, "2026-11-03")).payg;
+  assert.deepEqual([oct.monthAmount, oct.monthSeconds, oct.billOn, oct.balance], [118, 4 * 48600, "2026-10-31", 64]);
+  assert.deepEqual([nov.monthAmount, nov.monthSeconds, nov.billOn], [54, 48600, "2026-11-30"]);
+});
+
+test("pay as you go: balance at 0 and free time used up is 402 balance_empty; after the ceiling it is allowed", async t => {
+  const s = setup({ realPlans: true }); t.after(() => s.close());
+  const token = await s.signIn();
+  assert.equal((await payg(s, token, { method: "balance" })).status, 200);
+  lasting(s, 5400);
+  const courseId = s.store.lecture(await readyLecture(s, token))!.course_id;
+  for (const source of ["record", "tab", "upload", "link"]) {
+    const r = await add(s, token, courseId, source);
+    assert.equal(r.status, 402, source); assert.equal(isError(r).reason, "balance_empty", source);
+  }
+  assert.equal(isError(await add(s, token, courseId, "upload")).message,
+    `Your balance and this week's free recording time are used up. Add money to your balance to record now, or wait until Monday ${shortDate(nextMonday(s))}, when the free time is back.`);
+  assert.equal((await add(s, token, courseId, "slides")).status, 200);
+  /* Money added: it can start. */
+  await added(s, token, 20);
+  assert.equal((await add(s, token, courseId, "upload")).status, 200);
+
+  /* HK$118 added and all of it used in October 2026, reaching the ceiling: the balance is 0 and the week's free time used
+     up, and recording is still allowed until the month ends. */
+  const ben = await s.signIn("CODE-B"), benId = uid(s, "CODE-B");
+  await added(s, ben, 118);
+  lasting(s, 54000);
+  const c2 = await course(s, ben);
+  for (const day of ["2026-10-05", "2026-10-12", "2026-10-19"]) arrived(s, await readyLecture(s, ben, { courseId: c2 }), tenOn(s, day));
+  lasting(s, 7200);
+  arrived(s, await readyLecture(s, ben, { courseId: c2 }), tenOn(s, "2026-10-26"));
+  const late = tenOn(s, "2026-10-28"), v = s.billing.view(benId, late);
+  assert.deepEqual([v.payg.balance, v.payg.monthAmount, v.free.leftSeconds], [0, 118, 0]);
+  assert.doesNotThrow(() => s.billing.checkStart(benId, c2, late));
+  /* Recording live that week: only the 15 hours a week limit it. */
+  const live = (await add(s, ben, c2, "record")).body.id as string;
+  s.store.db.prepare("UPDATE lectures SET created_at = ? WHERE id = ?").run(late.toISOString(), live);
+  assert.deepEqual(s.billing.liveLimit(benId, s.store.lecture(live)!, late), { left: 54000 - 7200, by: "weekly" });
+  /* A new month: the ceiling starts again, and with the balance at 0 and that week's free time used up, 402. */
+  lasting(s, 5400);
+  arrived(s, await readyLecture(s, ben, { courseId: c2 }), tenOn(s, "2026-11-02"));
+  assert.throws(() => s.billing.checkStart(benId, c2, tenOn(s, "2026-11-04")), refused(402, "balance_empty"));
+});
+
+test("pay as you go: the balance runs out inside a lecture: it stops at 0 and the rest is owed to next week", async t => {
+  const s = setup({ realPlans: true }); t.after(() => s.close());
+  const token = await s.signIn(), me = uid(s);
+  await added(s, token, 20);   // 5 hours at HK$4
+  /* Live, before anything is recorded: the week's free time and the hours the balance buys. */
+  const live = (await add(s, token, await course(s, token), "record")).body.id as string;
+  assert.deepEqual(s.billing.liveLimit(me, s.store.lecture(live)!), { left: 5400 + 18000, by: "balance" });
+  assert.equal((await s.call("DELETE", `/lectures/${live}`, { token })).status, 204);
+  /* 8.5 hours: 1.5 free, 5 from the balance, 2 owed. */
+  lasting(s, 30600);
+  const id = await readyLecture(s, token);
+  assert.deepEqual(charged(s.store.usage(id)!), { covered: "payg", free_seconds: 5400, paid_seconds: 18000, debt_seconds: 7200, amount_cents: 2000 });
+  assert.equal(s.store.balanceCents(me), 0);
+  /* Next week's free time all goes to what is owed, and half an hour of the week after's. */
+  const b = await billing(s, token);
+  assert.deepEqual([b.payg.balance, b.free.leftSeconds, b.free.resetsOn], [0, 0, addDays(monday(s), 14)]);
+  assert.equal(s.billing.view(me, new Date(Date.now() + 7 * DAY)).free.leftSeconds, 0);
+  assert.equal(s.billing.view(me, new Date(Date.now() + 14 * DAY)).free.leftSeconds, 3600);
+  const r = await add(s, token, s.store.lecture(id)!.course_id, "upload");
+  assert.equal(r.status, 402); assert.equal(isError(r).reason, "balance_empty");
+});
+
+test("pay as you go turned on and never topped up gets no more than the free plan", async t => {
+  const s = setup({ realPlans: true }); t.after(() => s.close());
+  const ann = await s.signIn(), annId = uid(s), ben = await s.signIn("CODE-B"), benId = uid(s, "CODE-B");
+  assert.equal((await payg(s, ben, { method: "balance" })).status, 200);
+  const liveA = await liveLecture(s, ann), liveB = await liveLecture(s, ben);
+  lasting(s, 7200);
+  const a = await readyLecture(s, ann, { courseId: s.store.lecture(liveA)!.course_id }), b = await readyLecture(s, ben, { courseId: s.store.lecture(liveB)!.course_id });
+  assert.deepEqual(charged(s.store.usage(a)!), { covered: "free", free_seconds: 5400, paid_seconds: 0, debt_seconds: 1800, amount_cents: 0 });
+  assert.deepEqual(charged(s.store.usage(b)!), { covered: "payg", free_seconds: 5400, paid_seconds: 0, debt_seconds: 1800, amount_cents: 0 });
+  assert.equal(s.store.balanceCents(benId), 0);
+  for (const at of [new Date(), new Date(Date.now() + 7 * DAY)]) assert.deepEqual(s.billing.view(benId, at).free, s.billing.view(annId, at).free);
+  /* Neither can start another lecture this week, and the live lectures already recording have nothing left. */
+  const ra = await add(s, ann, s.store.lecture(a)!.course_id, "upload"), rb = await add(s, ben, s.store.lecture(b)!.course_id, "upload");
+  assert.deepEqual([ra.status, isError(ra).reason, rb.status, isError(rb).reason], [402, "free_quota", 402, "balance_empty"]);
+  assert.deepEqual([s.billing.liveLimit(annId, s.store.lecture(liveA)!), s.billing.liveLimit(benId, s.store.lecture(liveB)!)], [{ left: 0, by: "free" }, { left: 0, by: "balance" }]);
+});
+
+test("a lecture that fails gives its charge back; after Try again it is charged once", async t => {
+  const s = setup({ realPlans: true }); t.after(() => s.close());
+  const token = await s.signIn(), me = uid(s);
+  await added(s, token, 50);
+  lasting(s, 9000);   // 2.5 hours: 1.5 free, an hour from the balance
+  const id = await uploadedLecture(s, token);
+  let open!: () => void; s.notes.gate = new Promise(r => { open = r; });
+  s.notes.replies = [new Error("DeepSeek replied 500: busy")];
+  await s.call("POST", `/lectures/${id}/finish`, { token, json: { duration: 9000 } });
+  await until(() => s.notes.calls.length > 0);
+  assert.deepEqual([s.store.usage(id)!.amount_cents, lectureMoney(s, id), s.store.balanceCents(me)], [400, [-400], 4600], "charged once its length is known");
+  s.notes.gate = null; open(); await s.pipeline.idle();
+  assert.equal(s.store.lecture(id)!.status, "failed");
+  assert.deepEqual([s.store.usage(id), lectureMoney(s, id), s.store.balanceCents(me)], [undefined, [], 5000]);
+
+  assert.equal((await s.call("POST", `/lectures/${id}/retry`, { token })).status, 200);
+  await s.pipeline.idle();
+  assert.equal(s.store.lecture(id)!.status, "ready");
+  assert.deepEqual([s.store.usage(id)!.amount_cents, lectureMoney(s, id), s.store.balanceCents(me)], [400, [-400], 4600]);
+  /* Its length read again: the same charge, still one line. */
+  s.billing.counted(id);
+  assert.deepEqual([lectureMoney(s, id), s.store.balanceCents(me)], [[-400], 4600]);
+});
+
+test("refunds of a top up: in full, in part, two parts in the wrong order, a lost dispute; the balance can go below 0 only by a refund", async t => {
+  const s = setup({ realPlans: true }); t.after(() => s.close());
+  s.store.addInviteCode("CODE-C", "Cat"); s.store.addInviteCode("CODE-D", "Dan");
+  const ann = await s.signIn(), ben = await s.signIn("CODE-B"), cat = await s.signIn("CODE-C"), dan = await s.signIn("CODE-D");
+  const [annId, benId, catId, danId] = ["CODE-A", "CODE-B", "CODE-C", "CODE-D"].map(c => uid(s, c));
+  const charge = (pi: string, amount: number, refunded: number) => ({ id: "ch_" + pi, object: "charge", amount, amount_refunded: refunded, refunded: refunded === amount, payment_intent: pi, currency: "hkd" });
+  const refund = (pi: string, amount: number, refunded: number) => webhook(s, "charge.refunded", charge(pi, amount, refunded));
+  const pa = (await added(s, ann, 118)).paymentIntent!, pb = (await added(s, ben, 100)).paymentIntent!;
+  const pc = (await added(s, cat, 200)).paymentIntent!, pd = (await added(s, dan, 50)).paymentIntent!;
+
+  /* In full: back to 0; the same event again takes nothing more. */
+  assert.equal((await refund(pa, 11800, 11800)).status, 200);
+  assert.equal(s.store.balanceCents(annId), 0);
+  await refund(pa, 11800, 11800);
+  assert.deepEqual(moneyOf(s, annId, "refund"), [{ cents: -11800, ref: pa }]);
+  assert.equal(s.store.checkout("cs_test_1")!.returned, 1);
+  /* In part, then the rest. */
+  await refund(pb, 10000, 2500);
+  assert.equal(s.store.balanceCents(benId), 7500);
+  await refund(pb, 10000, 10000);
+  assert.equal(s.store.balanceCents(benId), 0);
+  assert.deepEqual(moneyOf(s, benId, "refund").map(m => m.cents), [-2500, -7500]);
+  /* Two parts whose events come in the wrong order: HK$120 given back in all, then the news of the first HK$50. */
+  await refund(pc, 20000, 12000);
+  await refund(pc, 20000, 5000);
+  assert.equal(s.store.balanceCents(catId), 8000);
+  await refund(pc, 20000, 20000);
+  assert.equal(s.store.balanceCents(catId), 0);
+  assert.deepEqual(moneyOf(s, catId, "refund").map(m => m.cents), [-12000, -8000]);
+  /* A dispute: won changes nothing; lost takes back what was not refunded already, once. */
+  await refund(pd, 5000, 1000);
+  await webhook(s, "charge.dispute.closed", { id: "dp_1", object: "dispute", status: "won", payment_intent: pd });
+  assert.equal(s.store.balanceCents(danId), 4000);
+  await webhook(s, "charge.dispute.closed", { id: "dp_1", object: "dispute", status: "lost", payment_intent: pd });
+  await webhook(s, "charge.dispute.closed", { id: "dp_1", object: "dispute", status: "lost", payment_intent: pd });
+  assert.equal(s.store.balanceCents(danId), 0);
+  assert.equal((await billing(s, dan)).payg.balance, 0);
+
+  /* Below 0 only by a refund: Ann adds HK$20 and records an hour past her free time (HK$4), then the HK$20 is refunded in
+     full. The refund is kept and logged; she cannot start a lecture that would be paid from it. */
+  const warn = t.mock.method(console, "warn", () => {});
+  const pe = (await added(s, ann, 20)).paymentIntent!;
+  lasting(s, 9000);
+  const id = await readyLecture(s, ann);
+  assert.equal(s.store.balanceCents(annId), 1600);
+  await refund(pe, 2000, 2000);
+  assert.equal(s.store.balanceCents(annId), -400);
+  assert.ok(warn.mock.calls.some(c => String(c.arguments[0]).includes("below 0")), "a warning is logged");
+  assert.equal((await billing(s, ann)).payg.balance, -4);
+  const r = await add(s, ann, s.store.lecture(id)!.course_id, "upload");
+  assert.equal(r.status, 402); assert.equal(isError(r).reason, "balance_empty");
+});
+
+test("turning pay as you go off keeps the balance; recordings are kept for 30 days from that day", async t => {
+  const s = setup({ realPlans: true }); t.after(() => s.close());
+  s.store.db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('plans_since', ?)").run(ago(100));
+  const token = await s.signIn(), me = uid(s), tz = s.config.timezone;
+  const audio = async (id: string) => (await s.call("GET", `/lectures/${id}`, { token })).body.detail.audio;
+  await added(s, token, 50);
+  const old = await readyLecture(s, token);   // 10 minutes of free time
+  s.store.db.prepare("UPDATE lectures SET created_at = ? WHERE id = ?").run(ago(40), old);
+  assert.deepEqual(Object.keys(await audio(old)), ["url"], "kept for good while pay as you go is on");
+
+  const before = Date.now(), off = await s.call("DELETE", "/billing/payg", { token });
+  assert.equal(off.status, 204);
+  const st = s.store.billingState(me);
+  assert.equal(st.payg_on, 0);
+  assert.ok(Date.parse(st.payg_off_at!) >= before - 1000 && Date.parse(st.payg_off_at!) <= Date.now(), st.payg_off_at!);
+  let b = await billing(s, token);
+  assert.deepEqual([b.plan, b.payg.method, b.payg.balance], ["free", null, 50]);
+  /* 40 days old: kept 30 days from the day pay as you go was turned off, not from the lecture's day. */
+  assert.equal((await audio(old)).keptUntil, addDays(today(s), 30));
+  /* Turned off two days ago, and off again now: the day stays (turning it off again does not keep recordings longer). */
+  const twoDaysAgo = ago(2);
+  s.store.setBillingState(me, { payg_off_at: twoDaysAgo });
+  assert.equal((await s.call("DELETE", "/billing/payg", { token })).status, 204);
+  assert.equal(s.store.billingState(me).payg_off_at, twoDaysAgo);
+  assert.equal((await audio(old)).keptUntil, addDays(localDate(new Date(twoDaysAgo), tz), 30));
+  /* Off, the balance is not used: a lecture past the free time owes the rest to next week, as on the free plan. */
+  lasting(s, 7200);
+  const id = await readyLecture(s, token);
+  assert.deepEqual(charged(s.store.usage(id)!), { covered: "free", free_seconds: 4800, paid_seconds: 0, debt_seconds: 2400, amount_cents: 0 });
+  assert.equal(s.store.balanceCents(me), 5000);
+  /* On again: the balance is there to use, and recordings are kept for good again. */
+  assert.equal((await payg(s, token, { method: "balance" })).status, 200);
+  b = await billing(s, token);
+  assert.deepEqual([b.plan, b.payg.method, b.payg.balance], ["payg", "balance", 50]);
+  assert.deepEqual(Object.keys(await audio(old)), ["url"]);
+});
+
+test("GET /home billing.payg: balance, monthSeconds, monthAmount, billOn, method", async t => {
+  const s = setup({ realPlans: true }); t.after(() => s.close());
+  const token = await s.signIn(), me = uid(s), tz = s.config.timezone, month = monthOf(new Date(), tz);
+  const shown = async () => (await billing(s, token)).payg;
+  const none = { ratePerHour: 4, monthlyCap: 118, monthSeconds: 0, monthAmount: 0, billOn: addDays(month.next, -1), method: null, cardLast4: "", balance: 0, topUpOptions: [50, 118, 236] };
+  assert.deepEqual(await shown(), none);
+  await added(s, token, 50);
+  assert.deepEqual(await shown(), { ...none, method: "balance", balance: 50 });
+  /* 2.5 hours (an hour paid, HK$4) last month: it came off the balance, but it is not this month's. Then the same this month. */
+  lasting(s, 9000);
+  arrived(s, await readyLecture(s, token), new Date(month.start.getTime() - 8 * DAY));
+  await readyLecture(s, token);
+  assert.deepEqual(await shown(), { ...none, method: "balance", balance: 42, monthSeconds: 3600, monthAmount: 4 });
+  /* Off: no method; the balance and this month's figures stay. */
+  assert.equal((await s.call("DELETE", "/billing/payg", { token })).status, 204);
+  assert.deepEqual(await shown(), { ...none, balance: 42, monthSeconds: 3600, monthAmount: 4 });
+  /* billOn: the last day of the month in Hong Kong. */
+  assert.equal(s.billing.view(me, new Date("2026-11-30T15:59:00Z")).payg.billOn, "2026-11-30");
+  assert.equal(s.billing.view(me, new Date("2026-11-30T16:00:00Z")).payg.billOn, "2026-12-31");
+  assert.equal(s.billing.view(me, new Date("2027-02-10T04:00:00Z")).payg.billOn, "2027-02-28");
 });
 
 test("recordings: kept 30 days on the free plan, for good while paid, 30 days from when paid time ended", async t => {

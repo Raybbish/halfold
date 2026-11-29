@@ -12,12 +12,13 @@
    (counted, from the pipeline) and rewritten when the length is read again; its charge is a money row of its own. A
    lecture is counted in the week and month its recording arrived (media_at; a live recording: when it began), against
    what the student's other lectures of that week and month had used: the earlier lectures are never divided again. A
-   lecture that fails is dropped from the ledger (failed); a deleted one stays.
+   lecture that fails is dropped from the ledger (failed); a deleted one stays. The balance is the sum of the money
+   table: top ups (+), lecture charges (-), refunds of top ups (-). A lecture never takes it below 0; a refund can.
 
    What Stripe says comes from the webhook (POST /api/stripe/webhook); so that a missed webhook does not lose a payment,
    GET /home and GET /plans also ask Stripe about the student's Checkouts of the last day that are still open (refresh).
-   A Checkout's kind (checkouts.kind) says what it bought: "term", the semester pass (POST /checkout, buyTerm), or a
-   top-up of the balance (not on sale yet: a paid one gives nothing). */
+   A Checkout's kind (checkouts.kind) says what it bought: "term", the semester pass (POST /checkout, buyTerm), or
+   "topup", money added to the balance (POST /billing/topup, topUp). */
 import type { BillingView, Plans } from "../../src/types";
 import type { Config } from "./config";
 import type { CheckoutRow, LectureRow, Store, UsageRow, UserRow } from "./db";
@@ -41,6 +42,7 @@ export const hoursText = (h: number) => { const n = +h.toFixed(2); return n === 
 
 const total = (rows: UsageRow[], k: "seconds" | "free_seconds" | "paid_seconds" | "amount_cents") => rows.reduce((n, u) => n + u[k], 0);
 const units = (cents: number) => Math.round(cents / 10) / 10;   // cents -> currency units, to one decimal (the designer's figures)
+const isCents = (n: number | null): n is number => typeof n === "number" && Number.isInteger(n) && n > 0;
 /* When a lecture's recording arrived, which decides its week and month: a live recording when it began (a lecture that
    began on Sunday night stays in that week, however late its notes are written); an upload or a link when the file
    came or the link was pasted. */
@@ -120,15 +122,19 @@ export class Billing implements Meter {
   }
 
   /* The pipeline (Meter): the lecture's length is known, or read again. A saved copy of shared notes and a study pack
-     from slides alone record nothing. Divided by the plan the student is on now. */
+     from slides alone record nothing. Divided by the plan the student is on now. The ledger read and the row written
+     from it are one transaction: the charge is written against the very balance and month it was worked out from. */
   counted(lectureId: string, at = new Date()) {
-    const { store } = this.d, l = store.lecture(lectureId);
-    if (!l || l.copied_from || (l.source === "slides" && !l.recording_file)) return;
-    const seconds = l.duration ?? l.client_duration ?? l.live_audio, media = mediaAt(l), from = new Date(media);
-    const st = this.ledger(l.user_id, this.planOf(l.user_id, at), weekOf(from, this.tz), monthKey(from, this.tz), l.id);
-    const s = split(seconds, { ...st.a, classFree: this.freeCourse(l.course_id, from) });
-    store.putUsage({ lecture_id: l.id, user_id: l.user_id, course_id: l.course_id, media_at: media, week: st.week, month: st.month, seconds,
-      free_seconds: s.free, bonus_seconds: s.bonus, debt_seconds: s.debt, paid_seconds: s.paid, covered: s.covered, amount_cents: s.cents, updated_at: at.toISOString() });
+    const { store } = this.d;
+    store.atomic(() => {
+      const l = store.lecture(lectureId);
+      if (!l || l.copied_from || (l.source === "slides" && !l.recording_file)) return;
+      const seconds = l.duration ?? l.client_duration ?? l.live_audio, media = mediaAt(l), from = new Date(media);
+      const st = this.ledger(l.user_id, this.planOf(l.user_id, at), weekOf(from, this.tz), monthKey(from, this.tz), l.id);
+      const s = split(seconds, { ...st.a, classFree: this.freeCourse(l.course_id, from) });
+      store.putUsage({ lecture_id: l.id, user_id: l.user_id, course_id: l.course_id, media_at: media, week: st.week, month: st.month, seconds,
+        free_seconds: s.free, bonus_seconds: s.bonus, debt_seconds: s.debt, paid_seconds: s.paid, covered: s.covered, amount_cents: s.cents, updated_at: at.toISOString() });
+    });
   }
   /* The lecture failed: the student got nothing from it, so it uses nothing (and its charge comes back). Try again counts it again. */
   failed(lectureId: string) { this.d.store.dropUsage(lectureId); }
@@ -212,16 +218,7 @@ export class Billing implements Meter {
      only be paid for twice) and when plans.json has no semester end left to sell. Nothing renews. */
   async buyTerm(user: UserRow, webBase: string, at = new Date()): Promise<string | null> {
     const { store } = this.d, pay = this.payments, tz = this.tz;
-    /* The student's earlier Checkouts that are still open (another tab, a second click) are closed first, so only the
-       latest choice can be paid, not two by mistake. One that was paid meanwhile is applied instead, and the rules below
-       see it. */
-    if (pay) for (const old of store.openCheckouts(user.id, new Date(at.getTime() - OPEN_CHECKOUT_MS).toISOString())) {
-      try { await pay.expireCheckout(old.id); store.closeCheckout(old.id, "expired"); }
-      catch (e) {
-        console.warn(`[billing] closing checkout ${old.id}: ${(e as Error).message}`);
-        try { await this.applyCheckout(await pay.checkout(old.id)); } catch { /* refresh() tries again later */ }
-      }
-    }
+    if (pay) await this.closeOpen(pay, user.id, at);
     const running = this.planOf(user.id, at) === "term" ? store.billingState(user.id).term_until : null;
     if (running) fail(409, `You already have the semester pass, until ${shortDate(termLastDay(running, tz), true)}. It does not renew; you can buy the next one after that day.`);
     const ends = termEndsOn(this.book, localDate(at, tz));
@@ -235,6 +232,51 @@ export class Billing implements Meter {
     /* checkouts.plan holds the pass's last day (YYYY-MM-DD), fixed now, so a plans.json changed before it is paid does not
        change what this Checkout bought. */
     store.addCheckout({ id: r.id, user_id: user.id, card: "term", kind: "term", amount, plan: ends! });
+    return r.url;
+  }
+  /* The student's earlier Checkouts that are still open (another tab, a second click) are closed before a new one is
+     made, so only the latest choice can be paid, not two by mistake. One that was paid meanwhile is applied instead, and
+     the rules after this see it. */
+  private async closeOpen(pay: Payments, userId: string, at: Date) {
+    const { store } = this.d;
+    for (const old of store.openCheckouts(userId, new Date(at.getTime() - OPEN_CHECKOUT_MS).toISOString())) {
+      try { await pay.expireCheckout(old.id); store.closeCheckout(old.id, "expired"); }
+      catch (e) {
+        console.warn(`[billing] closing checkout ${old.id}: ${(e as Error).message}`);
+        try { await this.applyCheckout(await pay.checkout(old.id)); } catch { /* refresh() tries again later */ }
+      }
+    }
+  }
+
+  /* ---------- pay as you go ---------- */
+  /* POST /billing/payg {method} and DELETE /billing/payg. Everyone pays first and uses after (no card is kept, nothing is
+     charged at the end of the month): the only method is the balance, and turning it on with nothing on it is allowed (the
+     front end turns it on, then adds money). Off keeps the balance for later; payg_off_at is when paid time ended, from
+     which the student's recordings are kept free.audioDays more (paidEnd). Turning it on or off again when it already
+     is changes nothing: an "off" repeated later must not move that day and keep recordings longer. */
+  setPayg(userId: string, on: boolean, method?: unknown, at = new Date()) {
+    if (on && method !== undefined && method !== "balance") fail(400, "Pay as you go works by adding money first: choose Add money.");
+    const { store } = this.d, was = !!store.billingState(userId).payg_on;
+    if (on && !was) store.setBillingState(userId, { payg_on: 1, payg_since: at.toISOString() });
+    if (!on && was) store.setBillingState(userId, { payg_on: 0, payg_off_at: at.toISOString() });
+  }
+  /* POST /billing/topup {amount}: a whole number of currency units from payg.minTopUp to payg.maxTopUp -> the Stripe
+     Checkout page; null when payments are not set up. The amount is fixed in the Checkout's row (cents) and its
+     metadata, and added to the balance once it is paid (credit). Opening it turns pay as you go on: money added is
+     meant to be used. A top up while the semester pass runs is allowed and waits for the pass to end. */
+  async topUp(user: UserRow, amount: unknown, webBase: string, at = new Date()): Promise<string | null> {
+    const { store } = this.d, pay = this.payments, p = this.book.payg, cur = this.book.currency;
+    if (typeof amount !== "number" || !Number.isInteger(amount) || amount < p.minTopUp || amount > p.maxTopUp)
+      return fail(400, `Choose a whole amount from ${money(cur, p.minTopUp)} to ${money(cur, p.maxTopUp)}.`);
+    if (!pay) return null;
+    await this.closeOpen(pay, user.id, at);
+    const cents = minorUnits(amount), back = webBase + "/#/plan";
+    const r = await pay.createCheckout({
+      productName: `Halfold balance, ${money(cur, amount)}`, currency: cur.toLowerCase(), amount: cents, successUrl: back, cancelUrl: back, userId: user.id, email: user.email,
+      metadata: { user: user.id, kind: "topup", amount: String(cents) }
+    }).catch(e => { console.warn(`[billing] top up checkout for ${user.id}: ${(e as Error).message}`); return fail(502, "Halfold could not start the payment just now. Try again in a moment."); });
+    store.addCheckout({ id: r.id, user_id: user.id, card: "topup", kind: "topup", amount: cents });
+    this.setPayg(user.id, true, undefined, at);
     return r.url;
   }
 
@@ -265,6 +307,7 @@ export class Billing implements Meter {
   /* What a paid Checkout gives, by what it bought, inside the transaction that closes it. */
   private credit(row: CheckoutRow) {
     if (row.kind === "term") return this.creditTerm(row);
+    if (row.kind === "topup") return this.creditTopUp(row);
     console.warn(`[billing] checkout ${row.id} of student ${row.user_id} was paid for "${row.kind ?? row.card}", which this server does not sell: nothing was given. Refund it in the Stripe Dashboard.`);
   }
   /* The pass runs to the end of the last day it was bought for (checkouts.plan). A pass that somehow runs longer already
@@ -274,6 +317,12 @@ export class Billing implements Meter {
     if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(day)) { console.warn(`[billing] semester pass ${row.id} of student ${row.user_id} has no last day: nothing was given. Refund it in the Stripe Dashboard.`); return; }
     const until = termUntil(day, this.tz), had = store.billingState(row.user_id).term_until;
     store.setBillingState(row.user_id, { term_until: had && Date.parse(had) > Date.parse(until) ? had : until, term_checkout: row.id });
+  }
+  /* The amount the Checkout was made for (checkouts.amount, cents) is added to the balance, its line named by the
+     Checkout. One adopted without a usable amount gives nothing. */
+  private creditTopUp(row: CheckoutRow) {
+    if (!isCents(row.amount)) { console.warn(`[billing] top up ${row.id} of student ${row.user_id} has no amount: nothing was added. Add it by hand or refund it in the Stripe Dashboard.`); return; }
+    this.d.store.addMoney({ user_id: row.user_id, kind: "topup", cents: row.amount, ref: row.id });
   }
 
   /* Money given back for a payment (share: the part given back in all, 0 to 1): a refund made in the Stripe Dashboard, in
@@ -292,12 +341,30 @@ export class Billing implements Meter {
     this.takeBack(row, share, what);
   }
   /* What a refund or a lost dispute takes back, by what the payment bought. `share` is all that has been given back so
-     far, so the same news twice, or a part refund before a full one, is counted once. */
+     far, so the same news twice, or a part refund before a full one, is counted once. The share kept and what it takes
+     back are one transaction, so a crash between them cannot take the same money back twice or not at all. */
   private takeBack(row: CheckoutRow, share: number, what: string, at = new Date()) {
-    const { store } = this.d, all = Math.min(1, Math.max(row.returned, share));
-    store.setReturned(row.id, all);
-    if (row.kind === "term") return this.takeBackTerm(row, all, what, at);
-    console.warn(`[billing] ${what}: checkout ${row.id} of student ${row.user_id} ("${row.kind ?? row.card}"), ${Math.round(all * 100)}% given back; nothing to take back here`);
+    const { store } = this.d;
+    store.atomic(() => {
+      const before = store.checkout(row.id)?.returned ?? row.returned, all = Math.min(1, Math.max(before, share));
+      store.setReturned(row.id, all);
+      if (row.kind === "term") return this.takeBackTerm(row, all, what, at);
+      if (row.kind === "topup") return this.takeBackTopUp(row, before, all, what);
+      console.warn(`[billing] ${what}: checkout ${row.id} of student ${row.user_id} ("${row.kind ?? row.card}"), ${Math.round(all * 100)}% given back; nothing to take back here`);
+    });
+  }
+  /* The money given back comes off the balance: the new part only (the share given back now less the share before),
+     each cent counted once however the refunds were cut up. It is taken even when the student has spent it already:
+     the balance then goes below 0, the only way it can, and the next lecture past the free time is refused until money
+     is added. */
+  private takeBackTopUp(row: CheckoutRow, before: number, all: number, what: string) {
+    const { store } = this.d;
+    if (!isCents(row.amount)) { console.warn(`[billing] ${what}: top up ${row.id} of student ${row.user_id} has no amount; nothing was taken back`); return; }
+    const cents = Math.round(row.amount * all) - Math.round(row.amount * before);
+    if (cents <= 0) return;
+    store.addMoney({ user_id: row.user_id, kind: "refund", cents: -cents, ref: row.payment_intent, note: what });
+    const left = store.balanceCents(row.user_id);
+    if (left < 0) console.warn(`[billing] ${what}: top up ${row.id} of student ${row.user_id}: ${cents} cents taken back, more than was left; the balance is below 0 (${left} cents)`);
   }
   /* Given back in full (a part refund is taken as goodwill): the pass ends now, if it is the one this payment bought and is
      still running. It is never moved later. */

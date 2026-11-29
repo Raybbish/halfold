@@ -612,3 +612,15 @@
 - `usage`：`minutesToday` 照旧；`minutesLimit` 固定 1440（一天，等于不拦）；不再给 `lecturesThisMonth`、`lecturesLimit`；`audioDays` 只在没付费时给。前端换成方案页后去掉。
 - `GET /plans`：两张卡片 `free`（Free）和 `term`（Semester pass，“HK$398 until <日期>”）。`current` 学期通有效时是 `term`，否则 `free`（按小时付也是 `free` 那张）。卡片上的句子是新的，`src/i18n/zh.ts` 还没有它们的中文，中文界面显示英文原句。
 - `POST /checkout`：`{ planId: "term" }` 回 `{ url }`，Stripe Checkout 买学期通，付款后（成功或取消）都回到 `<站点>/#/plan`。金额 HK$398，商品名 “Halfold semester pass, until <日期>”，到的是第一个离今天至少 28 天的学期最后一天（`plans.json` 的 `term.ends`、`term.minDays`）。没配 Stripe key 时 `{ url: null }`。学期通还在时 409（说明到哪天）；`term.ends` 里没有可用的日期时 409。付完（webhook，或回到页面时 `GET /home`、`GET /plans` 去问 Stripe）学期通到那天香港时间 23:59:59。在 Stripe 后台全额退款或争议输了，学期通马上结束；部分退款不动。其他 `planId` 404。
+
+### 按小时付：`POST /billing/payg`、`DELETE /billing/payg`、`POST /billing/topup`
+
+先付后用：不存卡、月底不扣钱，录音从预先充进去的余额扣（规则见设计文档“充值按小时付”）。
+
+- `POST /billing/payg {method}`：`method` 是 `"balance"`（或不给）时打开按小时付，回 `{ url: null }`（余额为 0 也能打开，之后再充值）。其他值（比如 `"card"`）回 400：“Pay as you go works by adding money first: choose Add money.”。已经开着再开不变。
+- `DELETE /billing/payg`：关掉，回 204。余额留着，再打开还能用；关掉期间录音不扣余额，和免费方案一样。关掉那天起录音再留 30 天（`free.audioDays`），之后再关一次不会把这一天往后挪。
+- `POST /billing/topup {amount}`：`amount` 是港币整数，`plans.json` 的 `payg.minTopUp` 到 `payg.maxTopUp`（HK$20 到 HK$2000），不是整数、是字符串或超出范围回 400（“Choose a whole amount from HK$20 to HK$2000.”）。回 `{ url }`：Stripe Checkout，商品名 “Halfold balance, HK$118”，付完或取消都回到 `<站点>/#/plan`；没配 Stripe key 时 `{ url: null }`；Stripe 连不上 502。打开 Checkout 的同时打开按小时付。同一个学生之前还开着的 Checkout（包括学期通的）会先关掉，只有最新的能付。
+- 进账：付完（webhook，或回到页面时 `GET /home`、`GET /plans` 去问 Stripe）余额加上这次的金额，同一个 Checkout 不管 Stripe 说几次只加一次。慢的付款方式（`payment_status: "unpaid"`）等 `checkout.session.async_payment_succeeded` 才加；失败或过期的不加。
+- 扣钱：免费时长和推广时长先用，超出的每小时 HK$4，按分四舍五入；一个自然月（香港时间）扣到 HK$118 为止，之后那个月的录音不要钱。余额不够时扣到 0，剩下的秒数和免费方案一样从下周的免费时长扣。写笔记失败的课把钱退回余额，重试成功后只扣一次。
+- 退款：在 Stripe 后台对一笔充值退款（全额或部分，几次都行），余额减去这次新退的部分；同一个通知来两次、先到的是后一次退款都只算一次。争议输了算退回剩下的全部。退的钱已经花掉时余额会变成负数（只有退款会这样，服务器记一行警告），之后免费时长用完就不能开始新课，直到再充值。
+- `GET /home` 的 `billing.payg`：`method` 开着时 `"balance"`，`balance` 余额（可能为负），`monthSeconds` 本月按小时付的秒数，`monthAmount` 本月扣的钱，`billOn` 本月最后一天。

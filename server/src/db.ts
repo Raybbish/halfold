@@ -317,9 +317,19 @@ export class Store {
   }
   /* What the student's lectures used since a time (npm run plan -- show). */
   usageSince(userId: string, sinceIso: string) { return this.db.prepare("SELECT * FROM usage WHERE user_id = ? AND media_at >= ? ORDER BY media_at").all(userId, sinceIso) as unknown as UsageRow[]; }
+  /* fn's reads and writes as one transaction (Billing: the ledger read and the lecture's row written from what it read;
+     a refund's share and the money it takes back). fn is synchronous: it must not await. The Store's own transactions
+     inside it (putUsage, closeCheckout) join it. SQLite has no nested BEGIN, so an inner one is a savepoint: it undoes
+     only its own part when it fails and the failure is caught, and nothing is kept unless the outermost one commits. */
+  atomic<T>(fn: () => T): T { return this.tx(fn); }
+  private depth = 0;
   private tx<T>(fn: () => T): T {
-    this.db.exec("BEGIN");
-    try { const r = fn(); this.db.exec("COMMIT"); return r; } catch (e) { this.db.exec("ROLLBACK"); throw e; }
+    const sp = this.depth ? `tx${this.depth}` : "";
+    this.db.exec(sp ? `SAVEPOINT ${sp}` : "BEGIN");
+    this.depth++;
+    try { const r = fn(); this.db.exec(sp ? `RELEASE ${sp}` : "COMMIT"); return r; }
+    catch (e) { this.db.exec(sp ? `ROLLBACK TO ${sp}; RELEASE ${sp}` : "ROLLBACK"); throw e; }
+    finally { this.depth--; }
   }
 
   /* The key that signs playback links, made once and kept, so links still work after a restart. */

@@ -63,6 +63,33 @@ test("Store: putUsage replaces the lecture's row and its charge; dropUsage takes
   assert.equal(lectureRows().length, 0);
 });
 
+test("Store: atomic is one transaction that the Store's own transactions join; a failure anywhere in it undoes all of it", t => {
+  const s = setup(); t.after(() => s.close());
+  const uid = s.store.userByCode("CODE-A")!.id;
+  /* A ledger read and the lecture's row written from it, as Billing.counted does: putUsage's own transaction joins it. */
+  s.store.atomic(() => {
+    s.store.addMoney({ user_id: uid, kind: "topup", cents: 1000, ref: "cs_1" });
+    s.store.putUsage(usageRow(uid, "L1", { amount_cents: s.store.balanceCents(uid) >= 400 ? 400 : 0 }));
+  });
+  assert.deepEqual([s.store.balanceCents(uid), s.store.usage("L1")!.amount_cents], [600, 400]);
+  /* Fails after an inner transaction finished: nothing of it is kept, and the Store works on (no transaction left open). */
+  assert.throws(() => s.store.atomic(() => {
+    s.store.putUsage(usageRow(uid, "L2", { amount_cents: 100 }));
+    s.store.addMoney({ user_id: uid, kind: "refund", cents: -1000, ref: "pi_1" });
+    throw new Error("stop");
+  }), /stop/);
+  assert.deepEqual([s.store.balanceCents(uid), s.store.usage("L2")], [600, undefined]);
+  /* An inner transaction that fails and is caught inside undoes only its own part. */
+  s.store.addCheckout({ id: "cs_x", user_id: uid, card: "topup", kind: "topup", amount: 700 });
+  s.store.atomic(() => {
+    s.store.addMoney({ user_id: uid, kind: "adjust", cents: 50, ref: null });
+    assert.throws(() => s.store.closeCheckout("cs_x", "complete", () => { s.store.addMoney({ user_id: uid, kind: "topup", cents: 700, ref: "cs_x" }); throw new Error("inner"); }), /inner/);
+  });
+  assert.deepEqual([s.store.balanceCents(uid), s.store.checkout("cs_x")!.status], [650, "open"]);
+  s.store.putUsage(usageRow(uid, "L3", { amount_cents: 0, covered: "free", free_seconds: 3600, paid_seconds: 0 }));
+  assert.equal(s.store.usage("L3")!.covered, "free");
+});
+
 test("Store: usage by week and month, and what is owed from earlier weeks", t => {
   const s = setup(); t.after(() => s.close());
   const uid = s.store.userByCode("CODE-A")!.id, other = s.store.userByCode("CODE-B")!.id;
