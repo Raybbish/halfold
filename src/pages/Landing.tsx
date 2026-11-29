@@ -2,11 +2,12 @@
    The Studio design of 2026-11-25 (landing() in its 40-ui-a.js): the hero with the drawing, a sample of one slide and
    what was said about it (notes, a flashcard, a quiz question, tried in place), the ways to get a class in, and the
    first questions. The headline stays in English in every interface language, as in the design. The drawing is a file of
-   its own (public/hero.webp), not written into the page. Prices are not on this page: the pricing model is not settled. */
+   its own (src/assets/hero.webp, served from /assets/ like the script and the styles), not written into the page. Prices are not on this page: the pricing model is not settled. */
 import { useState } from "react";
 import { exHref, nf } from "../state/app";
 import { t } from "../i18n";
 import { PubShell } from "../ui/Shell";
+import hero from "../assets/hero.webp";   // a file of its own in dist/assets, with a hash in its name
 
 type Mode = "note" | "card" | "quiz";
 function QuizSample() {
@@ -35,8 +36,8 @@ export function Landing() {
       <p className="lead">{t("Record a university lecture and Halfold puts the examples the lecturer said, and the slides never wrote down, back beside the right slide. After class, tap a timestamp to check the exact words, or flip a few flashcards to see how much stuck.")}</p>
       <div className="row"><a className="btn" data-act="start" href="#/new">{t("Start a class ↗")}</a>{sample}</div>
       <p className="audiences">{t("English · Mandarin · Cantonese · classes that mix them")}</p></div>
-      {ex ? <a className="artframe" href={ex} aria-label={t("Open the ECON 1001 sample lecture")}><img width="1220" height="813" alt="" src="hero.webp" /><span className="artlabel" data-notr="">{"ECON 1001　/　WEEK 09"}</span></a>
-        : <div className="artframe"><img width="1220" height="813" alt="" src="hero.webp" /><span className="artlabel" data-notr="">{"ECON 1001　/　WEEK 09"}</span></div>}
+      {ex ? <a className="artframe" href={ex} aria-label={t("Open the ECON 1001 sample lecture")}><img width="1220" height="813" alt="" src={hero} /><span className="artlabel" data-notr="">{"ECON 1001　/　WEEK 09"}</span></a>
+        : <div className="artframe"><img width="1220" height="813" alt="" src={hero} /><span className="artlabel" data-notr="">{"ECON 1001　/　WEEK 09"}</span></div>}
     </div></section>
     <section className="lessonlab" aria-labelledby="preview-heading"><div className="wrap">
       <div className="sectionhead"><div><p className="caption" data-notr="">{"ECON 1001　/　WEEK 09"}</p><h2 id="preview-heading">{t("One slide. What else was said in class?")}</h2></div>{ex ? <a href={ex} className="text">{t("Read the full notes ↗")}</a> : null}</div>

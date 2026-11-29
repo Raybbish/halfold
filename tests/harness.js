@@ -26,7 +26,7 @@ const PHONE_WIDTH = +process.env.SIDENOTE_PHONE_WIDTH || 0;
 // Names the check scripts use as globals of sidenote.html. In the React app they live on window.__sidenote.
 const GLOBALS = ['S', 'route', 'state', 'trs', 'today', 'dayMon', 'pl', 'live', 'rec', 'outbox', 'idb', 'DATA', 'notesMarkdown', 'api', 'mockDb'];
 
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.txt': 'text/plain' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.ico': 'image/x-icon', '.json': 'application/json', '.txt': 'text/plain' };
 
 if (TARGET === 'dist' && !fs.existsSync(path.join(DIST, 'index.html'))) throw new Error('dist/index.html is missing: run npm run build first');
 
