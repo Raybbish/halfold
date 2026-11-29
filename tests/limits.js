@@ -1,8 +1,9 @@
 // A limit of the plan (test of halfold.app, 2026-11-18): a new lecture or review pack over the month's limit (the server
-// answers 429) opens a window that explains it and offers the plans, instead of a notice that is gone in a few seconds;
-// New lecture and Settings show this month's lectures when /home gives them (usage.lecturesThisMonth / lecturesLimit);
+// answers 429) opens a window that explains it and offers the plans (.acts: "Not now", a.btn[data-act=seeplans] "See the
+// plans"), instead of a notice that is gone in a few seconds; Home (p.lede), New lecture (the card beside the form,
+// aside .sheet) and Settings show this month's lectures when /home gives them (usage.lecturesThisMonth / lecturesLimit);
 // the server's sentence and the count in Chinese; the plan cards in the reader's language (batch 2: our server writes them
-// in fixed sentences, server/src/billing.ts plans()). Real-backend mode (fake API by request interception), built app only.
+// in fixed sentences, server/src/billing.ts plans(); .plans .plan in Settings). Real-backend mode (fake API by request interception), built app only.
 const { chromium, ORIGIN, serve, setConfig } = require('./harness');
 const results = [];
 const check = (name, ok, detail) => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok || detail === undefined ? '' : '  -> ' + JSON.stringify(detail)}`); };
@@ -39,65 +40,72 @@ const PLANS = { current: 'plus-month', plans: [
       return j({ message: 'Not found' }, 404);
     });
     const page = await ctx.newPage(); page.on('pageerror', e => errs.push(e.message));
-    await page.goto(ORIGIN + '/#/signin'); await page.fill('input[name=code]', 'abc'); await page.click('form.auth button'); await page.waitForSelector('.shell');
+    await page.goto(ORIGIN + '/#/signin'); await page.fill('input[name=code]', 'abc'); await page.click('form.auth button'); await page.waitForSelector('.nav a[href="#/review"]');
     try { await fn(page, be); } finally { await ctx.close(); }
   }
   /* The limit window (not the "building your review pack" one that comes first): its title in English or Chinese. */
+  // The card beside the New lecture form: what the chosen way does, and the usage.
+  const aside = async page => { await page.waitForSelector('#main aside .sheet'); return (await page.locator('#main aside .sheet').innerText()).replace(/\s+/g, ' '); };
   const win = async page => { await page.waitForFunction(() => /limit of your plan|上限/.test((document.querySelector('#overlay h3') || {}).textContent || ''), null, { timeout: 5000 }).catch(() => {});
     return (await page.locator('#overlay').innerText().catch(() => '')).replace(/\s+/g, ' ').trim(); };
 
   await open(async (page, be) => {
-    await page.goto(ORIGIN + '/#/new'); await page.waitForSelector('.page-h');
-    const head = (await page.locator('.page-h').innerText()).replace(/\s+/g, ' ');
-    check('New lecture shows the lectures used this month under the recording minutes', head.includes('10 of 90 recording minutes used today') && head.includes('4 of 4 lectures used this month'), head);
-    await page.click('.choice button:has-text("Video link")'); await page.fill('input[type=url]', 'https://example.com/lecture.mp4'); await page.click('form.card button.btn.blue');
+    await page.goto(ORIGIN + '/#/new');
+    const head = await aside(page);
+    check('New lecture shows the lectures used this month beside the recording minutes', head.includes('10 of 90 recording minutes used today') && head.includes('4 of 4 lectures used this month'), head);
+    await page.click('.modes button.mode[data-act=mode-link]'); await page.fill('input[type=url]', 'https://example.com/lecture.mp4'); await page.click('form.form [data-act=submit-new]');
     const w = await win(page);
     check('a new lecture over the month\'s limit opens a window: the plan limit, the server\'s sentence, the count and what stays', w.includes('You have reached the limit of your plan') && w.includes(LECTURES) && w.includes('4 of 4 lectures used this month')
       && w.includes('Everything you already have stays') && be.posts.length === 1, w);
-    check('no red notice under the form, and the button works again', (await page.locator('form.card .err').count()) === 0 && !(await page.locator('form.card button.btn.blue').isDisabled()));
-    await page.click('#overlay a:text-is("See the plans")'); await page.waitForSelector('.shell');
-    check('See the plans closes the window and opens Settings', page.url().endsWith('#/settings') && (await page.locator('#overlay h3').count()) === 0, page.url());
-    const settings = (await page.locator('.main').innerText()).replace(/\s+/g, ' ');
+    check('no red notice under the form, and the button works again', (await page.locator('form.form .err').count()) === 0 && !(await page.locator('form.form [data-act=submit-new]').isDisabled()));
+    const acts = await page.locator('#overlay .acts').innerText().catch(() => '');
+    await page.click('#overlay .acts a.btn[data-act=seeplans]'); await page.waitForSelector('.nav a[href="#/settings"][aria-current=page]');
+    check('See the plans closes the window and opens Settings', /Not now\s+See the plans/.test(acts) && page.url().endsWith('#/settings') && (await page.locator('#overlay h3').count()) === 0, { url: page.url(), acts });
+    const settings = (await page.locator('#main').innerText()).replace(/\s+/g, ' ');
     check('Settings shows the lectures used this month too', settings.includes('4 of 4 lectures used this month'), settings.slice(0, 300));
   });
 
   await open(async page => {
-    await page.goto(ORIGIN + '/#/home'); await page.click('.rec-btn');
+    await page.goto(ORIGIN + '/#/home'); await page.waitForSelector('#main .workspacehead');
+    const lede = (await page.locator('#main p.lede').innerText().catch(() => '')).replace(/\s+/g, ' ');
+    check('Home shows the recording minutes and the lectures used this month under its head', lede.includes('10 of 90 recording minutes used today') && lede.includes('4 of 4 lectures used this month'), lede);
+    await page.click('button[data-act=quick]');
     const w = await win(page);
-    check('Record on Home over the limit opens the same window', w.includes('You have reached the limit of your plan') && w.includes(LECTURES) && page.url().endsWith('#/home'), w);
+    check('Record now on Home over the limit opens the same window, offering a study pack from the slides instead', w.includes('You have reached the limit of your plan') && w.includes(LECTURES) && (await page.locator('#overlay [data-act=q-slides]').count()) === 1 && page.url().endsWith('#/home'), w);
     await page.click('#overlay button:text-is("Not now")'); await page.waitForTimeout(200);
     check('Not now closes it', (await page.locator('#overlay h3').count()) === 0);
-    await page.goto(ORIGIN + '/#/pack/c1'); await page.waitForSelector('.main .card button.btn.primary'); await page.click('.main .card button.btn.primary');
+    await page.goto(ORIGIN + '/#/pack/c1'); await page.waitForSelector('[data-act=makepack]'); await page.click('[data-act=makepack]');
     const p = await win(page);
     check('a review pack over the limit opens the window with the server\'s sentence', p.includes('You have reached the limit of your plan') && p.includes(PACKS), p);
   });
 
   await open(async page => {
-    await page.goto(ORIGIN + '/#/new'); await page.waitForSelector('.page-h');
-    const head = await page.locator('.page-h').innerText();
-    check('a plan without a monthly limit (no lecturesThisMonth) shows only the minutes', !head.includes('lectures used this month') && head.includes('10 of 90'), head);
+    await page.goto(ORIGIN + '/#/new');
+    const head = await aside(page);
+    const lede = await page.goto(ORIGIN + '/#/home').then(() => page.waitForSelector('#main p.lede')).then(() => page.locator('#main p.lede').innerText());
+    check('a plan without a monthly limit (no lecturesThisMonth) shows only the minutes (New lecture and Home)', !head.includes('lectures used this month') && head.includes('10 of 90') && !lede.includes('lectures used this month') && lede.includes('10 of 90'), { head, lede });
   }, { usage: { minutesToday: 10, minutesLimit: 90 } });
 
   await open(async page => {
     await page.evaluate(() => window.__sidenote.setLang('zh-Hant'));
-    await page.goto(ORIGIN + '/#/new'); await page.waitForSelector('.page-h');
-    const head = await page.locator('.page-h').innerText();
-    await page.click('.choice button:nth-child(3)'); await page.fill('input[type=url]', 'https://example.com/lecture.mp4'); await page.click('form.card button.btn.blue');
+    await page.goto(ORIGIN + '/#/new');
+    const head = await aside(page);
+    await page.click('.modes button.mode[data-act=mode-link]'); await page.fill('input[type=url]', 'https://example.com/lecture.mp4'); await page.click('form.form [data-act=submit-new]');
     const w = await win(page);
     check('in Chinese: the count, the title and the server\'s sentence with its date', head.includes('本月已用 4／4 堂課') && w.includes('已達到方案上限')
-      && w.includes('本月 Free 方案包含的 4 堂課已經用完。可以到「設定」選擇 Plus，或等到 12月1日。') && w.includes('查看方案'), { head, w });
-    await page.click('#overlay button:text-is("暫時不要")');
+      && w.includes('本月 Free 方案包含的 4 堂課已經用完。可以到「設定」選擇 Plus，或等到 12月1日。') && w.includes('查看方案') && w.includes('先不用'), { head, w });
+    await page.click('#overlay .acts button:text-is("先不用")');
     await page.evaluate(() => window.__sidenote.setLang('zh-Hans'));
-    await page.goto(ORIGIN + '/#/pack/c1'); await page.waitForSelector('.main .card button.btn.primary'); await page.click('.main .card button.btn.primary');
+    await page.goto(ORIGIN + '/#/pack/c1'); await page.waitForSelector('[data-act=makepack]'); await page.click('[data-act=makepack]');
     const p = await win(page);
     check('in Simplified: the review pack sentence', p.includes('已达到套餐上限') && p.includes('本月 Free 套餐包含的 1 个复习包已经用完。可以到“设置”选择 Plus，或等到 12月1日。'), p);
   });
 
-  const cards = page => page.locator('.plan').evaluateAll(xs => xs.map(x => x.innerText.replace(/\s+/g, ' ').trim()));
+  const cards = page => page.locator('.plans .plan').evaluateAll(xs => xs.map(x => x.innerText.replace(/\s+/g, ' ').trim()));
   await open(async page => {
-    await page.goto(ORIGIN + '/#/settings'); await page.waitForSelector('.plan');
+    await page.goto(ORIGIN + '/#/settings'); await page.waitForSelector('.plans .plan');
     const en = await cards(page);
-    await page.click('.plan:nth-child(3) button:text-is("Choose this plan")'); await page.waitForSelector('#overlay h3');
+    await page.click('.plans .plan:nth-child(3) button:text-is("Choose this plan")'); await page.waitForSelector('#overlay h3');
     const paying = (await page.locator('#overlay').innerText()).replace(/\s+/g, ' ');
     await page.click('#overlay button:text-is("OK")'); await page.waitForTimeout(200);
     check('choosing a plan while paying is not switched on: a window that says so and that nothing was charged', paying.includes('Paying is not switched on yet') && paying.includes('Nothing was charged.') && (await page.locator('#overlay h3').count()) === 0, paying);
