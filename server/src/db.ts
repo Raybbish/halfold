@@ -7,6 +7,7 @@ import type { ClassLanguage } from "./config";
 import { mixQuiz } from "./notes/mix";
 import { slideLabels } from "./notes/normalize";
 import { giveIds, publicPoint } from "./notes/edits";
+import type { FindLecture } from "./find";
 
 /* email: the address the student signs in with (phase 4), bound the first time with the invite code; null for an
    invite code nobody has used with an email yet. stripe_customer: the student in Stripe while plans were monthly
@@ -689,11 +690,28 @@ export class Store {
       return out;
     });
   }
-  /* Every point in the notes of a student's lectures, newest lecture first, in the order of the notes (GET /search). */
-  notePoints(userId: string) {
+  /* Every point in the notes of a student's lectures (of one course when courseId is given), newest lecture first, in the
+     order of the notes (GET /search). */
+  notePoints(userId: string, courseId: string | null = null) {
     return this.db.prepare(`SELECT lectures.id AS lecture, json_extract(p.value, '$.text') AS text, json_extract(p.value, '$.t') AS t
       FROM lectures JOIN details ON details.lecture_id = lectures.id, json_each(details.detail_json, '$.sections') AS s, json_each(s.value, '$.points') AS p
-      WHERE lectures.user_id = ? ORDER BY lectures.created_at DESC, lectures.rowid DESC, s.key, p.key`).all(userId) as unknown as { lecture: string; text: string | null; t: number | null }[];
+      WHERE lectures.user_id = ? AND (? IS NULL OR lectures.course_id = ?)
+      ORDER BY lectures.created_at DESC, lectures.rowid DESC, s.key, p.key`).all(userId, courseId, courseId) as unknown as { lecture: string; text: string | null; t: number | null }[];
+  }
+  /* The notes and transcript of a student's lectures (of one course when courseId is given) as GET /lectures/:id shows
+     them, newest first, for the find page (GET /search?find=1, find.ts): not a study pack whose notes are being written
+     again from a recording added to it, which has none to show then. Each lecture's JSON is parsed only when the search
+     gets to it, so a search that has found its 80 lectures parses no more. */
+  *findable(userId: string, courseId: string | null): Generator<FindLecture> {
+    const rows = this.db.prepare(`SELECT lectures.id, lectures.title, json_extract(details.detail_json, '$.kind') AS kind,
+        json_extract(details.detail_json, '$.sections') AS sections, json_extract(details.detail_json, '$.transcript') AS transcript
+      FROM lectures JOIN details ON details.lecture_id = lectures.id
+      WHERE lectures.user_id = ? AND (? IS NULL OR lectures.course_id = ?) AND NOT (lectures.status = 'processing' AND lectures.refile = 0)
+      ORDER BY lectures.created_at DESC, lectures.rowid DESC`).all(userId, courseId, courseId) as unknown as { id: string; title: string; kind: string | null; sections: string | null; transcript: string | null }[];
+    for (const r of rows) yield {
+      id: r.id, title: r.title, ...(r.kind === "slides" ? { kind: "slides" as const } : {}),
+      sections: r.sections ? JSON.parse(r.sections) : [], transcript: r.transcript ? JSON.parse(r.transcript) : []
+    };
   }
   /* The exam radar from a day on: dates said in the student's lectures and dates they added by hand (radar_dates), by date. */
   upcoming(userId: string, fromDate: string) {

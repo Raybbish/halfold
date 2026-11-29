@@ -128,9 +128,15 @@ export interface ChunkReply { segments: Line[]; alerts: Alert[] }
 export interface StatusReply { status: LectureStatus }
 export interface CatchUpReply { points: string[] }
 export interface UrlReply { url: string | null }
-/* GET /search?q= (added after the migration): points in the notes of every lecture that match */
-export interface NoteHit { lecture: string; text: string; t: number | null }
-export interface SearchReply { results: NoteHit[] }
+/* GET /search?q= (added after the migration): points in the notes of every lecture that match. With find=1 (the "find
+   in notes" page, API-CHANGES.md 18) also topic titles and transcript lines, each with its kind and place; lectures: every
+   lecture found, newest first, n its places (results has at most 6 of each); more: lectures were left out. */
+export interface NoteHit {
+  lecture: string; text: string; t: number | null;
+  kind?: "note" | "topic" | "said"; section?: number; index?: number; id?: string;
+  zhHans?: string; zhHant?: string; off?: boolean; mine?: boolean; star?: boolean;
+}
+export interface SearchReply { results: NoteHit[]; lectures?: { lecture: string; n: number }[]; more?: boolean }
 /* POST /lectures/:id/ask: the answer, and the lines of the transcript it rests on (refs), to listen to again */
 export interface AskReply { answer: string; refs: Line[] }
 /* GET /review: every flashcard not marked as known, from every lecture with notes (lecture: its title) */

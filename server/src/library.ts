@@ -17,6 +17,7 @@ import { webBase } from "./account";
 import { EXAMPLE_ID, EXAMPLE_NOT_SAVED, exampleNotes } from "./example";
 import { editable } from "./editing";
 import { publicSections } from "./notes/edits";
+import { findInNotes } from "./find";
 
 const NOT_SHARED = "This link is no longer shared.";
 const MAX_FEEDBACK = 4000, MAX_RESULTS = 20, MAX_RADAR_TEXT = 200, MAX_SUMMARY_LINES = 10, MAX_SUMMARY_LINE = 600;
@@ -202,13 +203,18 @@ export function libraryRoutes(deps: Deps) {
     return c.json({ status: store.pack(course.id)?.status === "ready" ? "ready" : "processing" });
   });
 
-  /* ---------- search (API-CHANGES.md section 4) ----------
+  /* ---------- search (API-CHANGES.md sections 4 and 18) ----------
      Every point in the notes of the student's lectures, as edited, the student's own included: case does not matter,
-     every word of the query has to be in the point, in any order. At most 20, newest lecture first. */
+     every word of the query has to be in the point, in any order. At most 20, newest lecture first. course: in that
+     course only. find=1: the find page's search (find.ts), which also looks in the Chinese explanations, topic titles and
+     the transcript, and treats Simplified and Traditional as the same. */
   r.get("/search", c => {
-    const words = (c.req.query("q") || "").slice(0, 200).toLowerCase().split(/\s+/).filter(Boolean);
+    const user = c.get("user"), q = c.req.query("q") || "", courseId = c.req.query("course");
+    if (courseId !== undefined && !store.course(user.id, courseId)) fail(404, "This course does not exist.");
+    if (c.req.query("find") === "1") return c.json<SearchReply>(findInNotes(store.findable(user.id, courseId ?? null), q));
+    const words = q.slice(0, 200).toLowerCase().split(/\s+/).filter(Boolean);
     const results: SearchReply["results"] = [];
-    if (words.length) for (const p of store.notePoints(c.get("user").id)) {
+    if (words.length) for (const p of store.notePoints(user.id, courseId ?? null)) {
       if (!p.text || !words.every(w => p.text!.toLowerCase().includes(w))) continue;
       results.push({ lecture: p.lecture, text: p.text, t: typeof p.t === "number" ? p.t : null });
       if (results.length === MAX_RESULTS) break;

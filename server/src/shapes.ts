@@ -106,8 +106,26 @@ export const ReviewPackSchema: z.ZodType<ReviewPack> = z.union([
 export const AskReplySchema: z.ZodType<AskReply> = z.strictObject({ answer: z.string().min(1), refs: z.array(LineSchema).max(4) });
 export const ReviewCardSchema: z.ZodType<ReviewCard> = z.strictObject({ lectureId: id, lecture: z.string(), index: z.number().int().nonnegative(), q: z.string().min(1), a: z.string().min(1) });
 export const ReviewReplySchema: z.ZodType<ReviewReply> = z.strictObject({ cards: z.array(ReviewCardSchema) });
+/* GET /search?q= (API-CHANGES.md section 4): points only, at most 20. With find=1 (section 18): notes, topics and transcript
+   lines, at most 6 of each lecture in `lectures` (whose n counts them all), grouped and in its order, at most 80 lectures. */
+const place = z.number().int().nonnegative();
 export const NoteHitSchema: z.ZodType<NoteHit> = z.strictObject({ lecture: id, text: z.string().min(1), t: seconds.nullable() });
-export const SearchReplySchema: z.ZodType<SearchReply> = z.strictObject({ results: z.array(NoteHitSchema).max(20) });
+export const FoundHitSchema: z.ZodType<NoteHit> = z.union([
+  z.strictObject({ lecture: id, kind: z.literal("note"), text: z.string().min(1), t: seconds.nullable(), section: place, index: place, id: id.optional(),
+    zhHans: z.string().min(1).optional(), zhHant: z.string().min(1).optional(), off: z.boolean(), mine: z.boolean(), star: z.boolean() })
+    .refine(h => (h.zhHans === undefined) === (h.zhHant === undefined), "an explanation comes in both scripts"),
+  z.strictObject({ lecture: id, kind: z.literal("topic"), text: z.string().min(1), t: seconds.nullable(), section: place }),
+  z.strictObject({ lecture: id, kind: z.literal("said"), text: z.string().min(1), t: seconds })
+]);
+export const SearchReplySchema: z.ZodType<SearchReply> = z.union([
+  z.strictObject({ results: z.array(NoteHitSchema).max(20) }),
+  z.strictObject({ results: z.array(FoundHitSchema).max(80 * 6), lectures: z.array(z.strictObject({ lecture: id, n: place })).max(80), more: z.literal(true).optional() })
+    .refine(r => {
+      const order = r.lectures.map(l => l.lecture), at = r.results.map(h => order.indexOf(h.lecture));
+      return new Set(order).size === order.length && at.every((i, k) => i >= 0 && (k === 0 || i >= at[k - 1]))
+        && r.lectures.every(l => r.results.filter(h => h.lecture === l.lecture).length === Math.min(6, l.n));
+    }, "the places of each lecture come together, in the order of lectures, at most 6 of its n")
+]);
 /* Phase 4: plans (INTEGRATION.md 3.4). */
 export const PlanSchema: z.ZodType<Plan> = z.strictObject({ id, name: z.string().min(1), priceText: z.string().min(1), features: z.array(z.string().min(1)).optional() });
 export const PlansSchema: z.ZodType<Plans> = z.strictObject({ plans: z.array(PlanSchema), current: id.nullable() })
