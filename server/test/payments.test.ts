@@ -30,12 +30,12 @@ const form = (body: string) => Object.fromEntries(new URLSearchParams(body));
 const sign = (payload: string, secret: string, t: number) => `t=${t},v1=${createHmac("sha256", secret).update(`${t}.${payload}`).digest("hex")}`;
 
 test("Stripe Checkout: paid once (mode payment, nothing recurring), form-encoded with the secret key; Stripe's error message is kept", async t => {
-  const srv = await fakeServer(s => s.url === "/v1/checkout/sessions" && form(s.body)["metadata[card]"] === "broken"
+  const srv = await fakeServer(s => s.url === "/v1/checkout/sessions" && form(s.body)["metadata[kind]"] === "broken"
     ? { status: 400, body: { error: { message: "Invalid currency: xyz" } } } : { body: { id: "cs_test_9", url: "https://checkout.stripe.com/c/pay/cs_test_9" } });
   t.after(srv.close);
   const pay = new StripePayments("sk_test_123", "whsec_1", srv.url);
-  const base = { productName: "Halfold Plus for a semester, 120 days", currency: "hkd", amount: 34800, successUrl: "https://a.b/#/settings", cancelUrl: "https://a.b/#/settings", userId: "u1" };
-  const metadata = { user: "u1", plan: "plus", card: "plus-semester", days: "120" };
+  const base = { productName: "Halfold semester pass, until 23 Dec 2026", currency: "hkd", amount: 39800, successUrl: "https://a.b/#/plan", cancelUrl: "https://a.b/#/plan", userId: "u1" };
+  const metadata = { user: "u1", kind: "term", until: "2026-12-23", amount: "39800" };
   assert.deepEqual(await pay.createCheckout({ ...base, email: "ann@example.edu", metadata }), { id: "cs_test_9", url: "https://checkout.stripe.com/c/pay/cs_test_9" });
   const req = srv.seen[0];
   assert.equal(req.method, "POST"); assert.equal(req.url, "/v1/checkout/sessions"); assert.equal(req.headers.authorization, "Bearer sk_test_123");
@@ -43,17 +43,17 @@ test("Stripe Checkout: paid once (mode payment, nothing recurring), form-encoded
   /* Nothing renews: no subscription, no recurring price. No payment_method_types: the methods are the ones turned on in
      the Dashboard. The payment carries the metadata too, so a payment found in the Dashboard says whose it is. */
   assert.deepEqual(form(req.body), {
-    mode: "payment", "line_items[0][quantity]": "1", "line_items[0][price_data][currency]": "hkd", "line_items[0][price_data][unit_amount]": "34800",
-    "line_items[0][price_data][product_data][name]": "Halfold Plus for a semester, 120 days",
-    success_url: "https://a.b/#/settings", cancel_url: "https://a.b/#/settings", client_reference_id: "u1", customer_email: "ann@example.edu",
-    "metadata[user]": "u1", "metadata[plan]": "plus", "metadata[card]": "plus-semester", "metadata[days]": "120",
-    "payment_intent_data[description]": "Halfold Plus for a semester, 120 days",
-    "payment_intent_data[metadata][user]": "u1", "payment_intent_data[metadata][plan]": "plus", "payment_intent_data[metadata][card]": "plus-semester", "payment_intent_data[metadata][days]": "120"
+    mode: "payment", "line_items[0][quantity]": "1", "line_items[0][price_data][currency]": "hkd", "line_items[0][price_data][unit_amount]": "39800",
+    "line_items[0][price_data][product_data][name]": "Halfold semester pass, until 23 Dec 2026",
+    success_url: "https://a.b/#/plan", cancel_url: "https://a.b/#/plan", client_reference_id: "u1", customer_email: "ann@example.edu",
+    "metadata[user]": "u1", "metadata[kind]": "term", "metadata[until]": "2026-12-23", "metadata[amount]": "39800",
+    "payment_intent_data[description]": "Halfold semester pass, until 23 Dec 2026",
+    "payment_intent_data[metadata][user]": "u1", "payment_intent_data[metadata][kind]": "term", "payment_intent_data[metadata][until]": "2026-12-23", "payment_intent_data[metadata][amount]": "39800"
   });
   /* A student without an email yet: Checkout asks for one. */
   await pay.createCheckout({ ...base, email: null, metadata });
   assert.equal(form(srv.seen[1].body).customer_email, undefined);
-  await assert.rejects(pay.createCheckout({ ...base, metadata: { card: "broken" } }), /Stripe 400 \/v1\/checkout\/sessions: Invalid currency: xyz/);
+  await assert.rejects(pay.createCheckout({ ...base, metadata: { kind: "broken" } }), /Stripe 400 \/v1\/checkout\/sessions: Invalid currency: xyz/);
 });
 
 test("Stripe: reading a Checkout, finding the Checkout of a payment, closing one; refunds and disputes as the webhook gives them", async t => {

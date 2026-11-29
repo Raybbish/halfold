@@ -10,6 +10,8 @@ import type { AddressInfo } from "node:net";
 import { loadConfig } from "../src/config";
 import { createPayments } from "../src/pay/stripe";
 import { PlansSchema } from "../src/shapes";
+import { addDays, localDate } from "../src/time";
+import { termUntil } from "../src/billing";
 import { setup, type TestServer } from "./helpers";
 
 const ORIGIN = "https://app.example.com";
@@ -123,7 +125,8 @@ async function withStripe(t: { after: (fn: () => unknown) => void }) {
   const config = loadConfig({ STRIPE_SECRET_KEY: fake.key, STRIPE_WEBHOOK_SECRET: fake.secret, STRIPE_API_BASE: fake.url });
   const { payments, problem } = createPayments(config.stripe);
   assert.equal(problem, null); assert.ok(payments);
-  const s = setup({ realPlans: true, payments }); t.after(() => s.close());
+  /* Semester ends 60 and 200 days away, so the pass is on sale whatever day the tests run. */
+  const s = setup({ realPlans: true, payments, plans: p => { const d = localDate(new Date(), "Asia/Hong_Kong"); p.term.ends = [addDays(d, 60), addDays(d, 200)]; } }); t.after(() => s.close());
   const token = await s.signIn(), me = s.store.userByCode("CODE-A")!.id;
   s.store.bindEmail(me, "ann@example.edu");
   const plans = async () => PlansSchema.parse((await s.call("GET", "/plans", { token })).body);
@@ -131,15 +134,62 @@ async function withStripe(t: { after: (fn: () => unknown) => void }) {
   return { fake, s, token, me, plans, choose };
 }
 
-/* Buying the semester pass and topping up a balance through Checkout are not on sale yet (POST /checkout answers 501);
-   what is left here is the webhook as Stripe sends it, signed with the endpoint's secret. */
-test("test mode: the webhook takes events signed with the endpoint's secret and refuses others; nothing is sent to Stripe while nothing is on sale", async t => {
+/* The semester pass through the real client: Checkout with the test card, the webhook, a refund from the Dashboard. */
+test("test mode: the semester pass is bought in Checkout, paid, and a refund from the Dashboard ends it", async t => {
+  const { fake, s, me, plans, choose } = await withStripe(t);
+  const last = s.config.plans.term.ends[0], tz = s.config.timezone;
+  const r = await choose("term");
+  assert.equal(r.status, 200); assert.equal(r.body.url, "https://checkout.stripe.com/c/pay/cs_test_1");
+  const made = fake.seen[0].body;
+  assert.deepEqual([made.mode, made.line_items["0"].price_data.unit_amount, made.line_items["0"].price_data.currency, made.success_url, made.cancel_url, made.customer_email],
+    ["payment", "39800", "hkd", ORIGIN + "/#/plan", ORIGIN + "/#/plan", "ann@example.edu"]);
+  assert.deepEqual(made.metadata, { user: me, kind: "term", until: last, amount: "39800" });
+  assert.deepEqual(made.payment_intent_data.metadata, made.metadata);
+  assert.equal((await plans()).current, "free");
+
+  /* Paid on Stripe's page; the student comes back before any webhook: GET /plans asks Stripe. */
+  fake.pay("cs_test_1");
+  assert.equal((await plans()).current, "term");
+  assert.equal(s.store.billingState(me).term_until, termUntil(last, tz));
+  /* The webhook arrives after all: nothing is given twice. */
+  const paid = { id: "cs_test_1", object: "checkout.session", status: "complete", payment_status: "paid", mode: "payment", payment_intent: "pi_test_1", metadata: made.metadata };
+  assert.equal((await fake.send(s, "checkout.session.completed", paid)).status, 200);
+  assert.equal(s.store.billingState(me).term_until, termUntil(last, tz));
+  assert.equal((await choose("term")).status, 409);
+
+  /* Part refund from the Dashboard: it stays. The rest: it ends. */
+  assert.equal((await fake.send(s, "charge.refunded", fake.refund("pi_test_1", 10000))).status, 200);
+  assert.equal((await plans()).current, "term");
+  assert.equal((await fake.send(s, "charge.refunded", fake.refund("pi_test_1"))).status, 200);
+  assert.equal((await plans()).current, "free");
+  assert.ok(Date.parse(s.store.billingState(me).term_until!) <= Date.now());
+  assert.equal(s.store.checkout("cs_test_1")!.returned, 1);
+  /* It can be bought again now. */
+  assert.equal((await choose("term")).status, 200);
+});
+
+test("test mode: a paid Checkout this database never saw is adopted from its metadata (a lost row, or another copy of the server); a lost dispute ends the pass", async t => {
+  const { fake, s, me, plans } = await withStripe(t);
+  const last = s.config.plans.term.ends[1];
+  const meta = { user: me, kind: "term", until: last, amount: "39800" };
+  const paid = { id: "cs_elsewhere", object: "checkout.session", status: "complete", payment_status: "paid", mode: "payment", payment_intent: "pi_elsewhere", metadata: meta };
+  assert.equal((await fake.send(s, "checkout.session.completed", paid)).status, 200);
+  const row = s.store.checkout("cs_elsewhere")!;
+  assert.deepEqual([row.kind, row.amount, row.plan, row.status], ["term", 39800, last, "complete"]);
+  assert.equal(s.store.billingState(me).term_until, termUntil(last, s.config.timezone));
+  assert.equal((await plans()).current, "term");
+  assert.equal((await fake.send(s, "checkout.session.completed", paid)).status, 200);
+  await fake.send(s, "charge.dispute.closed", { id: "dp_1", object: "dispute", status: "lost", payment_intent: "pi_elsewhere" });
+  assert.equal((await plans()).current, "free");
+});
+
+test("test mode: the webhook takes events signed with the endpoint's secret and refuses others", async t => {
   const { fake, s, plans, choose } = await withStripe(t);
-  assert.equal((await choose("term")).status, 501);
   assert.equal((await plans()).current, "free");
   const unknown = { id: "cs_elsewhere", object: "checkout.session", status: "complete", payment_status: "paid", mode: "payment", payment_intent: "pi_elsewhere", metadata: {} };
   assert.equal((await fake.send(s, "checkout.session.completed", unknown, "whsec_other")).status, 400);
   assert.equal((await fake.send(s, "checkout.session.completed", unknown)).status, 200);
   assert.equal(s.store.checkout("cs_elsewhere"), undefined, "a Checkout this server did not make, for nobody it knows, is left alone");
   assert.deepEqual(fake.seen, []);
+  void choose;
 });

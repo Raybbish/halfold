@@ -453,6 +453,8 @@ export class Store {
   checkoutByPayment(paymentIntent: string) { return this.db.prepare("SELECT * FROM checkouts WHERE payment_intent = ?").get(paymentIntent) as CheckoutRow | undefined; }
   /* The payment of a Checkout that was paid (inside closeCheckout's `then`, so not a transaction of its own). */
   setPayment(id: string, paymentIntent: string | null) { this.db.prepare("UPDATE checkouts SET payment_intent = ? WHERE id = ?").run(paymentIntent, id); }
+  /* The share of the payment given back so far (refunds, a dispute lost). */
+  setReturned(id: string, share: number) { this.db.prepare("UPDATE checkouts SET returned = ? WHERE id = ?").run(share, id); }
   openCheckouts(userId: string, sinceIso: string) {
     return this.db.prepare("SELECT * FROM checkouts WHERE user_id = ? AND status = 'open' AND created_at >= ? ORDER BY created_at").all(userId, sinceIso) as unknown as CheckoutRow[];
   }

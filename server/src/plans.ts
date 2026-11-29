@@ -62,3 +62,5 @@ export function money(currency: string, amount: number) {
   const c = currency.toUpperCase(), n = Number.isInteger(amount) ? String(amount) : amount.toFixed(2);
   return SYMBOL[c] ? SYMBOL[c] + n : `${n} ${c}`;
 }
+/* An amount in whole units of the currency, as Stripe takes it: the smallest unit (HK$398 -> 39800). */
+export const minorUnits = (amount: number) => Math.round(amount * 100);

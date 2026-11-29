@@ -611,4 +611,4 @@
 
 - `usage`：`minutesToday` 照旧；`minutesLimit` 固定 1440（一天，等于不拦）；不再给 `lecturesThisMonth`、`lecturesLimit`；`audioDays` 只在没付费时给。前端换成方案页后去掉。
 - `GET /plans`：两张卡片 `free`（Free）和 `term`（Semester pass，“HK$398 until <日期>”）。`current` 学期通有效时是 `term`，否则 `free`（按小时付也是 `free` 那张）。卡片上的句子是新的，`src/i18n/zh.ts` 还没有它们的中文，中文界面显示英文原句。
-- `POST /checkout`：`{ planId: "term" }` 暂时回 501 “Semester passes are not on sale yet.”（下一步接上 Stripe）；其他 `planId` 404。
+- `POST /checkout`：`{ planId: "term" }` 回 `{ url }`，Stripe Checkout 买学期通，付款后（成功或取消）都回到 `<站点>/#/plan`。金额 HK$398，商品名 “Halfold semester pass, until <日期>”，到的是第一个离今天至少 28 天的学期最后一天（`plans.json` 的 `term.ends`、`term.minDays`）。没配 Stripe key 时 `{ url: null }`。学期通还在时 409（说明到哪天）；`term.ends` 里没有可用的日期时 409。付完（webhook，或回到页面时 `GET /home`、`GET /plans` 去问 Stripe）学期通到那天香港时间 23:59:59。在 Stripe 后台全额退款或争议输了，学期通马上结束；部分退款不动。其他 `planId` 404。

@@ -250,7 +250,7 @@ test("paid time while recording: a warning and an alert at the 15 hours a week, 
   assert.deepEqual((await send(s, token, id, 0, fakeChunk(360))).body.alerts.map((a: { text: string }) => a.text),
     ["About 4 minutes are left of the 0.17 hours a week you can record. Halfold still records this lecture to the end."]);
   assert.deepEqual((await send(s, token, id, 1, fakeChunk(240))).body.alerts.map((a: { text: string }) => a.text),
-    ["You have recorded the 0.17 hours a week that paid plans allow. Halfold still records this lecture to the end and writes its notes, paid for as usual; new lectures can start again on Monday."]);
+    ["You have recorded the 0.17 hours a week that paid plans allow. Halfold still records this lecture to the end and writes its notes; new lectures can start again on Monday."]);
   assert.equal((await send(s, token, id, 2, fakeChunk(15))).status, 200);
 
   /* Pay as you go with HK$1 on the balance (15 minutes at HK$4 an hour) after the week's free time (none here). */

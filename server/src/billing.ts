@@ -16,15 +16,15 @@
 
    What Stripe says comes from the webhook (POST /api/stripe/webhook); so that a missed webhook does not lose a payment,
    GET /home and GET /plans also ask Stripe about the student's Checkouts of the last day that are still open (refresh).
-   Nothing is on sale yet (POST /checkout answers 501), so a paid Checkout only gives what its kind buys once that is
-   sold. */
+   A Checkout's kind (checkouts.kind) says what it bought: "term", the semester pass (POST /checkout, buyTerm), or a
+   top-up of the balance (not on sale yet: a paid one gives nothing). */
 import type { BillingView, Plans } from "../../src/types";
 import type { Config } from "./config";
-import type { CheckoutRow, LectureRow, Store, UsageRow } from "./db";
+import type { CheckoutRow, LectureRow, Store, UsageRow, UserRow } from "./db";
 import { fail } from "./http/errors";
 import { carryInto, split, type Allowance, type PlanId } from "./meter";
 import { isLive, type Meter } from "./pipeline";
-import { money, symbol, termEndsOn } from "./plans";
+import { minorUnits, money, symbol, termEndsOn } from "./plans";
 import type { CheckoutInfo, PaymentEvent, Payments } from "./pay/stripe";
 import { readCharge, readCheckout, readDispute } from "./pay/stripe";
 import { addDays, localDate, monthKey, monthOf, shortDate, startOfDay, weekOf } from "./time";
@@ -206,6 +206,38 @@ export class Billing implements Meter {
     };
   }
 
+  /* ---------- the semester pass ---------- */
+  /* POST /checkout {planId: "term"} -> the Stripe Checkout page to send the student to; null when payments are not set up
+     (the front end then says checkout is not connected yet). 409 while a pass runs (nothing is added to it: it would
+     only be paid for twice) and when plans.json has no semester end left to sell. Nothing renews. */
+  async buyTerm(user: UserRow, webBase: string, at = new Date()): Promise<string | null> {
+    const { store } = this.d, pay = this.payments, tz = this.tz;
+    /* The student's earlier Checkouts that are still open (another tab, a second click) are closed first, so only the
+       latest choice can be paid, not two by mistake. One that was paid meanwhile is applied instead, and the rules below
+       see it. */
+    if (pay) for (const old of store.openCheckouts(user.id, new Date(at.getTime() - OPEN_CHECKOUT_MS).toISOString())) {
+      try { await pay.expireCheckout(old.id); store.closeCheckout(old.id, "expired"); }
+      catch (e) {
+        console.warn(`[billing] closing checkout ${old.id}: ${(e as Error).message}`);
+        try { await this.applyCheckout(await pay.checkout(old.id)); } catch { /* refresh() tries again later */ }
+      }
+    }
+    const running = this.planOf(user.id, at) === "term" ? store.billingState(user.id).term_until : null;
+    if (running) fail(409, `You already have the semester pass, until ${shortDate(termLastDay(running, tz), true)}. It does not renew; you can buy the next one after that day.`);
+    const ends = termEndsOn(this.book, localDate(at, tz));
+    if (!ends) fail(409, "The semester pass is not on sale just now: no semester end is set for it. Please try again later.");
+    if (!pay) return null;
+    const name = `Halfold semester pass, until ${shortDate(ends!, true)}`, back = webBase + "/#/plan", amount = minorUnits(this.book.term.price);
+    const r = await pay.createCheckout({
+      productName: name, currency: this.book.currency.toLowerCase(), amount, successUrl: back, cancelUrl: back, userId: user.id, email: user.email,
+      metadata: { user: user.id, kind: "term", until: ends!, amount: String(amount) }
+    }).catch(e => { console.warn(`[billing] checkout for ${user.id}: ${(e as Error).message}`); return fail(502, "Halfold could not start the payment just now. Try again in a moment."); });
+    /* checkouts.plan holds the pass's last day (YYYY-MM-DD), fixed now, so a plans.json changed before it is paid does not
+       change what this Checkout bought. */
+    store.addCheckout({ id: r.id, user_id: user.id, card: "term", kind: "term", amount, plan: ends! });
+    return r.url;
+  }
+
   /* ---------- what Stripe tells us ---------- */
   /* A Checkout, from the webhook or from asking Stripe. Each one is applied once, however often the news comes: its
      status leaves "open" in the same transaction that gives what it bought. */
@@ -222,17 +254,26 @@ export class Billing implements Meter {
     else if (failed) store.closeCheckout(c.id, "failed");
   }
   /* A Checkout this database has no row for (started on another copy of it, or the row was lost): its metadata says
-     whose it is (user), what it buys (kind) and for how much (amount, in cents). */
+     whose it is (user), what it buys (kind), for how much (amount, in cents) and, for a semester pass, its last day (until). */
   private adopt(c: CheckoutInfo) {
     const { store } = this.d, uid = c.metadata.user, kind = c.metadata.kind, amount = Number(c.metadata.amount);
     if (!uid || !store.user(uid) || !kind) return undefined;
-    store.addCheckout({ id: c.id, user_id: uid, card: kind, kind, amount: Number.isInteger(amount) && amount > 0 ? amount : null });
+    const until = kind === "term" && /^\d{4}-\d{2}-\d{2}$/.test(c.metadata.until ?? "") ? c.metadata.until : null;
+    store.addCheckout({ id: c.id, user_id: uid, card: kind, kind, amount: Number.isInteger(amount) && amount > 0 ? amount : null, plan: until });
     return store.checkout(c.id);
   }
-  /* What a paid Checkout gives, inside the transaction that closes it. Nothing is on sale yet: one paid now was left open
-     from the passes sold before 2026-11-29, which no longer exist, and is refunded by hand. */
+  /* What a paid Checkout gives, by what it bought, inside the transaction that closes it. */
   private credit(row: CheckoutRow) {
+    if (row.kind === "term") return this.creditTerm(row);
     console.warn(`[billing] checkout ${row.id} of student ${row.user_id} was paid for "${row.kind ?? row.card}", which this server does not sell: nothing was given. Refund it in the Stripe Dashboard.`);
+  }
+  /* The pass runs to the end of the last day it was bought for (checkouts.plan). A pass that somehow runs longer already
+     (two paid in a race) is not shortened. */
+  private creditTerm(row: CheckoutRow) {
+    const { store } = this.d, day = row.plan;
+    if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(day)) { console.warn(`[billing] semester pass ${row.id} of student ${row.user_id} has no last day: nothing was given. Refund it in the Stripe Dashboard.`); return; }
+    const until = termUntil(day, this.tz), had = store.billingState(row.user_id).term_until;
+    store.setBillingState(row.user_id, { term_until: had && Date.parse(had) > Date.parse(until) ? had : until, term_checkout: row.id });
   }
 
   /* Money given back for a payment (share: the part given back in all, 0 to 1): a refund made in the Stripe Dashboard, in
@@ -250,9 +291,21 @@ export class Billing implements Meter {
     if (!row) { console.warn(`[billing] ${what} for payment ${paymentIntent}, which paid for nothing here`); return; }
     this.takeBack(row, share, what);
   }
-  /* Nothing sold gives anything that could be taken back yet. */
-  private takeBack(row: CheckoutRow, share: number, what: string) {
-    console.warn(`[billing] ${what}: checkout ${row.id} of student ${row.user_id} ("${row.kind ?? row.card}"), ${Math.round(Math.min(1, share) * 100)}% given back; nothing to take back here`);
+  /* What a refund or a lost dispute takes back, by what the payment bought. `share` is all that has been given back so
+     far, so the same news twice, or a part refund before a full one, is counted once. */
+  private takeBack(row: CheckoutRow, share: number, what: string, at = new Date()) {
+    const { store } = this.d, all = Math.min(1, Math.max(row.returned, share));
+    store.setReturned(row.id, all);
+    if (row.kind === "term") return this.takeBackTerm(row, all, what, at);
+    console.warn(`[billing] ${what}: checkout ${row.id} of student ${row.user_id} ("${row.kind ?? row.card}"), ${Math.round(all * 100)}% given back; nothing to take back here`);
+  }
+  /* Given back in full (a part refund is taken as goodwill): the pass ends now, if it is the one this payment bought and is
+     still running. It is never moved later. */
+  private takeBackTerm(row: CheckoutRow, share: number, what: string, at: Date) {
+    const { store } = this.d, s = store.billingState(row.user_id);
+    if (share < 0.999 || s.term_checkout !== row.id || !s.term_until || Date.parse(s.term_until) <= at.getTime()) return;
+    store.setBillingState(row.user_id, { term_until: at.toISOString() });
+    console.warn(`[billing] ${what}: the semester pass of student ${row.user_id} (checkout ${row.id}) ends now`);
   }
 
   async handle(e: PaymentEvent) {

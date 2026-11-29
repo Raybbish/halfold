@@ -63,10 +63,10 @@ const timeSoon = (by: NonNullable<LiveLimit["by"]>, left: number, weeklyHours: n
   by === "free" ? `About ${minutes(left)} of this week's free recording time ${left < 90 ? "is" : "are"} left. Halfold still records this lecture to the end; the time past it comes off next week's free time.`
   : by === "balance" ? `About ${minutes(left)} of recording ${left < 90 ? "is" : "are"} left on your balance. Halfold still records this lecture to the end; once the balance runs out, the rest comes off next week's free time.`
   : `About ${minutes(left)} ${left < 90 ? "is" : "are"} left of the ${hoursText(weeklyHours)} a week you can record. Halfold still records this lecture to the end.`;
-const timeUp = (by: NonNullable<LiveLimit["by"]>, weeklyHours: number) =>
+const timeUp = (by: NonNullable<LiveLimit["by"]>, weeklyHours: number, plan: string) =>
   by === "free" ? "This week's free recording time is used up. Halfold still records this lecture to the end and writes its notes; the time past it comes off next week's free time."
   : by === "balance" ? "Your balance has run out. Halfold still records this lecture to the end and writes its notes; the rest comes off next week's free time. Add money to your balance before your next lecture."
-  : `You have recorded the ${hoursText(weeklyHours)} a week that paid plans allow. Halfold still records this lecture to the end and writes its notes, paid for as usual; new lectures can start again on Monday.`;
+  : `You have recorded the ${hoursText(weeklyHours)} a week that paid plans allow. Halfold still records this lecture to the end and writes its notes${plan === "term" ? "" : ", paid for as usual"}; new lectures can start again on Monday.`;
 const NOTHING_YET = "Nothing has been said yet that Hal can sum up. Try again in a minute.";
 const CATCH_UP_SECONDS = 5 * 60;
 
@@ -254,7 +254,7 @@ export function privateRoutes(deps: Deps) {
     /* live_limit: 1 once warned, 3 once told the time is used up; each is said once. */
     const { left, by } = billing.liveLimit(user.id, l!), weekly = config.plans.paid.weeklyHours, at = Math.floor(l!.live_audio);
     if (by && l!.live_limit !== 2) {
-      if (l!.live_limit < 3 && left <= 0) { store.setLiveLimit(id, 3); store.addLiveAlert(id, { t: at, kind: "Recording", text: timeUp(by, weekly) }); }
+      if (l!.live_limit < 3 && left <= 0) { store.setLiveLimit(id, 3); store.addLiveAlert(id, { t: at, kind: "Recording", text: timeUp(by, weekly, billing.planOf(user.id)) }); }
       else if (l!.live_limit < 1 && left <= WARN_SECONDS) { store.setLiveLimit(id, 1); store.addLiveAlert(id, { t: at, kind: "Recording", text: timeSoon(by, left, weekly) }); }
     }
     return c.json<ChunkReply>(store.takeLive(id, seq!));

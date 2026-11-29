@@ -1,13 +1,14 @@
 /* Billing by weekly free time (2026-11-29, docs/superpowers/specs/2026-11-29-billing-design.md) with plans.json as
    committed: GET /home billing, what a lecture uses and in which week, what is refused (402 and 429 with a reason),
-   GET /plans, how long recordings are kept, and plans.json itself. Buying the semester pass and topping up a balance
-   are not here yet: POST /checkout answers 501. Time is moved by changing lectures.created_at / media_at in the
+   GET /plans, how long recordings are kept, and plans.json itself. Buying the semester pass is tested here (the real
+   Stripe client against a fake Stripe: stripe-flow.test.ts); topping up a balance is not here yet. Time is moved by changing lectures.created_at / media_at in the
    database and by passing `at` to Billing. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { ErrorReplySchema, HomeSchema, PlansSchema } from "../src/shapes";
+import type { CheckoutInfo } from "../src/pay/stripe";
 import { addDays, sweepAudio } from "../src/audio";
 import { localDate, monthOf, shortDate, startOfDay, weekOf } from "../src/time";
 import { money, readPlans, semesterOf, symbol, termEndsOn } from "../src/plans";
@@ -331,31 +332,205 @@ test("no more monthly lecture count, daily live minutes or monthly review packs"
   await s.packs.idle();
 });
 
-test("GET /plans: two cards, Free and Semester pass", async t => {
+/* A day the committed plans.json has semester ends for, whatever the date of the test run: the plans tests look at
+   GET /plans as of this moment. Semesters end 2026-12-23, 2027-05-28 and 2027-12-22. */
+const AT = new Date("2026-11-24T04:00:00Z");
+test("GET /plans: the Semester pass card shows its end date and price, two cards, Free and Semester pass", async t => {
   const s = setup({ realPlans: true }); t.after(() => s.close());
-  const token = await s.signIn(), me = uid(s), ends = termEndsOn(s.config.plans, today(s));
-  const on = ends ? shortDate(ends, true) : "";
+  const token = await s.signIn(), me = uid(s);
+  const plans = (at: Date) => PlansSchema.parse(s.billing.plans(me, at));
   const term = (day: string) => ({ id: "term", name: "Semester pass", priceText: `HK$398 until ${day}`, features: [
     `Every class until ${day}, without using free time`, "Up to 15 hours of recording a week", "Recordings kept for good while it runs",
     "Pay once by card, Alipay or WeChat Pay. Does not renew."] });
   const free = { id: "free", name: "Free", priceText: "Free", features: ["1.5 hours of recording a week, back to full every Monday",
     "Then pay as you go: HK$4 an hour, at most HK$118 a month", "Recordings kept for 30 days"] };
-  assert.deepEqual(await plansOf(s, token), { current: "free", plans: [free, term(on)] });
+  assert.deepEqual(plans(AT), { current: "free", plans: [free, term("23 Dec 2026")] });
+  /* Bought within 28 days of a semester's end: the next one. */
+  assert.deepEqual(plans(new Date("2026-12-02T04:00:00Z")).plans[1], term("28 May 2027"));
+  /* No semester end left: the card has no date and no price date. */
+  const none = plans(new Date("2027-12-01T04:00:00Z")).plans[1];
+  assert.equal(none.priceText, "HK$398"); assert.equal(none.features![0], "Every class until the end of the semester, without using free time");
   /* On the pass: it is "Your plan", until the student's own last day. */
   const until = addDays(today(s), 45);
   s.store.setBillingState(me, { term_until: termUntil(until, s.config.timezone) });
-  assert.deepEqual(await plansOf(s, token), { current: "term", plans: [free, term(shortDate(until, true))] });
+  assert.deepEqual(plans(new Date()), { current: "term", plans: [free, term(shortDate(until, true))] });
+  assert.equal((await plansOf(s, token)).current, "term");
   /* Pay as you go is still the free card. */
   s.store.setBillingState(me, { term_until: null, payg_on: 1 });
   assert.equal((await plansOf(s, token)).current, "free");
 
-  /* POST /checkout: the semester pass is not on sale yet; nothing else is a plan. */
+  /* Nothing else is a plan. */
   const choose = (planId: unknown) => s.call("POST", "/checkout", { token, json: { planId } });
-  const pass = await choose("term");
-  assert.equal(pass.status, 501); assert.equal(isError(pass).message, "Semester passes are not on sale yet.");
   for (const id of ["free", "plus-month", "payg"]) assert.equal((await choose(id)).status, 404, id);
   assert.equal((await s.call("POST", "/checkout", { token, json: {} })).status, 400);
   assert.equal(s.payments.requests.length, 0);
+});
+
+/* ---------- the semester pass ---------- */
+const ORIGIN = "https://app.example.com";
+/* A server whose plans.json has semester ends that are 60 and 200 days away, whatever day the tests run. */
+function withTerm(t: { after: (fn: () => unknown) => void }, o: { ends?: string[] } = {}) {
+  const s = setup({ realPlans: true, plans: p => { const d = localDate(new Date(), "Asia/Hong_Kong"); p.term.ends = o.ends ?? [addDays(d, 60), addDays(d, 200)]; } });
+  t.after(() => s.close());
+  return s;
+}
+const buy = (s: TestServer, token: string) => s.call("POST", "/checkout", { token, json: { planId: "term" }, headers: { Origin: ORIGIN } });
+/* The student pays and Stripe's webhook says so. */
+async function payFor(s: TestServer, cs: string) {
+  const info = s.payments.pay(cs);
+  const { payload, signature } = s.payments.signed("checkout.session.completed", { id: cs, object: "checkout.session", status: "complete", payment_status: "paid", payment_intent: info.paymentIntent, metadata: info.metadata });
+  const r = await s.call("POST", "/stripe/webhook", { body: payload, headers: { "Content-Type": "application/json", "Stripe-Signature": signature } });
+  assert.equal(r.status, 200);
+  return info as CheckoutInfo;
+}
+const webhook = async (s: TestServer, type: string, object: unknown) => {
+  const { payload, signature } = s.payments.signed(type, object);
+  return s.call("POST", "/stripe/webhook", { body: payload, headers: { "Content-Type": "application/json", "Stripe-Signature": signature } });
+};
+
+test("semester pass: POST /checkout term opens a Checkout for HK$398 until the semester's last day, and comes back to #/plan", async t => {
+  const s = withTerm(t), token = await s.signIn(), me = uid(s), last = s.config.plans.term.ends[0];
+  const r = await buy(s, token);
+  assert.equal(r.status, 200); assert.deepEqual(r.body, { url: "https://checkout.stripe.test/cs_test_1" });
+  assert.deepEqual(s.payments.requests, [{
+    productName: `Halfold semester pass, until ${shortDate(last, true)}`, currency: "hkd", amount: 39800,
+    successUrl: ORIGIN + "/#/plan", cancelUrl: ORIGIN + "/#/plan", userId: me, email: null,
+    metadata: { user: me, kind: "term", until: last, amount: "39800" }
+  }]);
+  const row = s.store.checkout("cs_test_1")!;
+  assert.deepEqual([row.card, row.kind, row.amount, row.plan, row.status, row.user_id], ["term", "term", 39800, last, "open", me]);
+  /* A price changed in plans.json afterwards does not change what was bought. */
+  s.config.plans.term.price = 500;
+  assert.equal(s.store.checkout("cs_test_1")!.amount, 39800);
+});
+
+test("semester pass: paid (webhook, or asking Stripe when the student comes back) once; billing.plan is term until that day", async t => {
+  const s = withTerm(t), ann = await s.signIn(), me = uid(s), ben = await s.signIn("CODE-B"), benId = uid(s, "CODE-B"), last = s.config.plans.term.ends[0];
+  await buy(s, ann);
+  assert.equal((await billing(s, ann)).plan, "free");
+  await payFor(s, "cs_test_1");
+  const st = s.store.billingState(me);
+  assert.deepEqual([st.term_until, st.term_checkout], [termUntil(last, s.config.timezone), "cs_test_1"]);
+  assert.equal(st.term_until, startOfDay(addDays(last, 1), s.config.timezone).toISOString(), "the end of that day in Hong Kong");
+  assert.equal(s.store.checkout("cs_test_1")!.payment_intent, "pi_test_1");
+  let b = await billing(s, ann);
+  assert.deepEqual([b.plan, b.term.endsOn], ["term", last]);
+  assert.equal((await plansOf(s, ann)).current, "term");
+  /* The same news again, and a later paid-looking look at it: nothing changes. */
+  s.store.setBillingState(me, { term_until: termUntil(addDays(last, -3), s.config.timezone) });   // would show if it were applied twice
+  await webhook(s, "checkout.session.completed", { id: "cs_test_1", object: "checkout.session", status: "complete", payment_status: "paid", payment_intent: "pi_test_1", metadata: {} });
+  assert.equal(s.store.billingState(me).term_until, termUntil(addDays(last, -3), s.config.timezone));
+
+  /* No webhook: the student comes back and GET /home asks Stripe about the open Checkout. */
+  await buy(s, ben);
+  s.payments.pay("cs_test_2");
+  assert.equal((await billing(s, ben)).plan, "term");
+  assert.equal(s.store.billingState(benId).term_until, termUntil(last, s.config.timezone));
+  assert.equal(s.store.checkout("cs_test_2")!.status, "complete");
+});
+
+test("semester pass: lectures use no free time and no balance; 15 hours a week still applies", async t => {
+  const s = withTerm(t), ann = await s.signIn(), me = uid(s);
+  await buy(s, ann); await payFor(s, "cs_test_1");
+  s.store.addMoney({ user_id: me, kind: "topup", cents: 10000, ref: "cs_top" });
+  lasting(s, 7200);
+  const id = await readyLecture(s, ann);
+  const u = s.store.usage(id)!;
+  assert.deepEqual([u.covered, u.free_seconds, u.paid_seconds, u.amount_cents, u.seconds], ["term", 0, 0, 0, 7200]);
+  const b = await billing(s, ann);
+  assert.deepEqual([b.plan, b.free.leftSeconds, b.payg.balance], ["term", 5400, 100]);
+  /* 15 hours this week, then 429. */
+  lasting(s, 54000 - 7200);
+  await readyLecture(s, ann, { courseId: s.store.lecture(id)!.course_id, title: "More" });
+  const r = await add(s, ann, s.store.lecture(id)!.course_id, "upload");
+  assert.equal(r.status, 429); assert.equal(isError(r).reason, "weekly_cap");
+});
+
+test("semester pass: buying another while one runs is 409; with no end date left in plans.json it is 409", async t => {
+  const s = withTerm(t), token = await s.signIn(), last = s.config.plans.term.ends[0];
+  await buy(s, token); await payFor(s, "cs_test_1");
+  const again = await buy(s, token);
+  assert.equal(again.status, 409);
+  assert.equal(isError(again).message, `You already have the semester pass, until ${shortDate(last, true)}. It does not renew; you can buy the next one after that day.`);
+  assert.equal(s.payments.requests.length, 1);
+
+  const old = withTerm(t, { ends: [addDays(today(s), -5)] }), tok = await old.signIn();
+  const none = await buy(old, tok);
+  assert.equal(none.status, 409); assert.match(isError(none).message, /not on sale just now/);
+  assert.equal(old.payments.requests.length, 0);
+  /* A semester end less than minDays away does not count either. */
+  const soon = withTerm(t, { ends: [addDays(today(s), 10)] });
+  assert.equal((await buy(soon, await soon.signIn())).status, 409);
+});
+
+test("semester pass: a Checkout that is still open is closed when another is started, so only the latest can be paid", async t => {
+  const s = withTerm(t), token = await s.signIn();
+  await buy(s, token); await buy(s, token);
+  assert.deepEqual(s.payments.expired, ["cs_test_1"]);
+  assert.equal(s.store.checkout("cs_test_1")!.status, "expired");
+  assert.equal(s.store.checkout("cs_test_2")!.status, "open");
+  /* Without a Stripe key: { url: null }, nothing stored. */
+  const off = setup({ realPlans: true, payments: false, plans: p => { p.term.ends = [addDays(localDate(new Date(), "Asia/Hong_Kong"), 60)]; } }); t.after(() => off.close());
+  const r = await buy(off, await off.signIn());
+  assert.deepEqual([r.status, r.body], [200, { url: null }]);
+});
+
+test("semester pass: bought 20 days before a semester ends, it runs to the next one (minDays 28)", async t => {
+  const s = setup({ realPlans: true }); t.after(() => s.close());
+  await s.signIn(); const user = s.store.user(uid(s))!;
+  /* 20 days before 2026-12-23 */
+  assert.equal(await s.billing.buyTerm(user, ORIGIN, new Date("2026-12-03T04:00:00Z")), "https://checkout.stripe.test/cs_test_1");
+  assert.deepEqual([s.payments.requests[0].productName, s.store.checkout("cs_test_1")!.plan], ["Halfold semester pass, until 28 May 2027", "2027-05-28"]);
+  /* 29 days before: this one. */
+  await s.billing.buyTerm(user, ORIGIN, new Date("2026-11-24T04:00:00Z"));
+  assert.deepEqual([s.payments.requests[1].productName, s.store.checkout("cs_test_2")!.plan], ["Halfold semester pass, until 23 Dec 2026", "2026-12-23"]);
+});
+
+test("semester pass: a full refund ends it now, a part refund does not, a lost dispute ends it; the same event twice changes nothing", async t => {
+  const s = withTerm(t), ann = await s.signIn(), me = uid(s), ben = await s.signIn("CODE-B"), benId = uid(s, "CODE-B"), cat = (s.store.addInviteCode("CODE-C", "Cat"), await s.signIn("CODE-C")), catId = uid(s, "CODE-C");
+  const last = s.config.plans.term.ends[0], full = termUntil(last, s.config.timezone);
+  const charge = (pi: string, refunded: number) => ({ id: "ch_" + pi, object: "charge", amount: 39800, amount_refunded: refunded, refunded: refunded === 39800, payment_intent: pi, currency: "hkd" });
+  for (const tok of [ann, ben, cat]) { await buy(s, tok); }
+  const pi = (n: number) => `pi_test_${n}`;
+  await payFor(s, "cs_test_1"); await payFor(s, "cs_test_2"); await payFor(s, "cs_test_3");
+
+  /* Part refund: goodwill, the pass stays; the share is remembered. */
+  assert.equal((await webhook(s, "charge.refunded", charge(pi(1), 19900))).status, 200);
+  assert.equal(s.store.billingState(me).term_until, full);
+  assert.equal(s.store.checkout("cs_test_1")!.returned, 0.5);
+  /* The rest refunded later: now it is all given back, and the pass ends now. */
+  const before = Date.now();
+  await webhook(s, "charge.refunded", charge(pi(1), 39800));
+  const ended = s.store.billingState(me).term_until!;
+  assert.ok(Date.parse(ended) >= before && Date.parse(ended) <= Date.now(), "ends now");
+  assert.equal((await billing(s, ann)).plan, "free");
+  /* The same event twice: not moved again. */
+  await webhook(s, "charge.refunded", charge(pi(1), 39800));
+  assert.equal(s.store.billingState(me).term_until, ended);
+
+  /* A dispute lost is the whole payment. Won or still open: nothing. */
+  await webhook(s, "charge.dispute.closed", { id: "dp_1", object: "dispute", status: "won", payment_intent: pi(2) });
+  assert.equal(s.store.billingState(benId).term_until, full);
+  await webhook(s, "charge.dispute.closed", { id: "dp_1", object: "dispute", status: "lost", payment_intent: pi(2) });
+  assert.ok(Date.parse(s.store.billingState(benId).term_until!) <= Date.now());
+  assert.equal((await billing(s, ben)).plan, "free");
+
+  /* A refund of a pass that has ended already, or of one that is not the student's current pass, moves nothing later. */
+  s.store.setBillingState(catId, { term_checkout: "cs_other" });
+  await webhook(s, "charge.refunded", charge(pi(3), 39800));
+  assert.equal(s.store.billingState(catId).term_until, full);
+});
+
+test("semester pass: when it ends the student is back on the free plan, or on pay as you go if that was on", async t => {
+  const s = withTerm(t), ann = await s.signIn(), me = uid(s), last = s.config.plans.term.ends[0];
+  s.store.setBillingState(me, { payg_on: 1, payg_since: new Date().toISOString() });
+  await buy(s, ann); await payFor(s, "cs_test_1");
+  assert.deepEqual([s.billing.planOf(me), s.billing.planOf(me, new Date(startOfDay(last, s.config.timezone).getTime() + 20 * 3600_000))], ["term", "term"], "the whole last day");
+  const after = new Date(startOfDay(addDays(last, 1), s.config.timezone).getTime() + 1000);
+  assert.equal(s.billing.planOf(me, after), "payg");
+  s.store.setBillingState(me, { payg_on: 0 });
+  assert.equal(s.billing.planOf(me, after), "free");
+  assert.equal(s.billing.view(me, after).plan, "free");
 });
 
 test("recordings: kept 30 days on the free plan, for good while paid, 30 days from when paid time ended", async t => {

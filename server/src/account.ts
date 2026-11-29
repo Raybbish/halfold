@@ -2,7 +2,7 @@
    sections 8 and 17), and Stripe's webhook. The logic of billing is in billing.ts, signing in in login.ts. Paths are
    under /api. */
 import { Hono, type Context } from "hono";
-import type { Plans } from "../../src/types";
+import type { Plans, UrlReply } from "../../src/types";
 import { CLASS_LANGUAGES } from "./config";
 import { fail, jsonBody } from "./http/errors";
 import { str, type AppEnv, type Deps } from "./routes";
@@ -39,12 +39,12 @@ export function accountRoutes(deps: Deps) {
     return c.json<Plans>(billing.plans(user.id));
   });
 
-  /* {planId: "term"} -> {url}: Stripe Checkout, to pay once for the semester pass. Not on sale yet: 501, which the front
-     end shows as it is. Every other planId is not a plan (the old passes are gone). */
+  /* {planId: "term"} -> {url}: Stripe Checkout, to pay once for the semester pass, and back to #/plan. url is null when
+     payments are not set up (the front end says so). Every other planId is not a plan (the old passes are gone). */
   r.post("/checkout", async c => {
     const planId = str((await jsonBody(c)).planId);
     if (!planId) fail(400, "Choose a plan.");
-    if (planId === "term") fail(501, "Semester passes are not on sale yet.");
+    if (planId === "term") return c.json<UrlReply>({ url: await billing.buyTerm(store.user(c.get("user").id)!, webBase(c, deps)) });
     return fail(404, "This plan does not exist. Reload the page to see the plans.");
   });
 
