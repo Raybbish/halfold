@@ -92,7 +92,7 @@ test("ask: the model failing is a 502 with a message, and its tokens are still l
   const token = await s.signIn(), id = await readyLecture(s, token);
   s.ask.replies.push(new Error("the reply had no answer"));
   const failed = await s.call("POST", `/lectures/${id}/ask`, { token, json: { question: "What is opportunity cost?" } });
-  assert.equal(failed.status, 502); assert.equal(isError(failed).message, "Hal could not answer that just now. Try again in a moment.");
+  assert.equal(failed.status, 502); assert.equal(isError(failed).message, "Halfold could not answer that just now. Try again in a moment.");
   const cost = s.store.costs().filter(c => c.stage === "ask");
   assert.equal(cost.length, 1); assert.equal(JSON.parse(cost[0].meta_json!).completed, false);
 

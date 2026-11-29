@@ -6,6 +6,7 @@ import { bodyLimit } from "hono/body-limit";
 import { onError } from "./http/errors";
 import { privateRoutes, publicRoutes, type AppEnv, type Deps } from "./routes";
 import { libraryRoutes, sharedRoutes } from "./library";
+import { editingRoutes } from "./editing";
 import { studyRoutes } from "./study";
 import { loginRoutes } from "./login";
 import { accountRoutes, webhookRoutes } from "./account";
@@ -42,6 +43,7 @@ export function createApp(deps: Deps) {
   });
   api.route("/", privateRoutes(deps));
   api.route("/", libraryRoutes(deps));
+  api.route("/", editingRoutes(deps));
   api.route("/", studyRoutes(deps));
   api.route("/", accountRoutes(deps));
   api.route("/", profileRoutes(deps));

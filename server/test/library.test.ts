@@ -41,15 +41,18 @@ test("editing the notes: change, add and delete points by section and place; the
   const id = await readyLecture(s, token);
   const before = await getDetail(s, token, id);
 
-  /* Changing a point changes its text only. */
-  assert.equal((await s.call("PATCH", `/lectures/${id}/points`, { token, json: { section: 1, index: 0, text: " Opportunity cost: the next best alternative given up. " } })).status, 204);
+  /* Changing a point changes its text (keeping what Halfold wrote) and its explanation; the reply is the point as it now is. */
+  const changed = await s.call("PATCH", `/lectures/${id}/points`, { token, json: { section: 1, index: 0, text: " Opportunity cost: the next best alternative given up. " } });
+  assert.equal(changed.status, 200);
   let d = await getDetail(s, token, id);
-  assert.deepEqual(d.sections[1].points[0], { ...before.sections[1].points[0], text: "Opportunity cost: the next best alternative given up." });
+  const text = "Opportunity cost: the next best alternative given up.";
+  assert.deepEqual(d.sections[1].points[0], { ...before.sections[1].points[0], text, orig: before.sections[1].points[0].text, edited: true, zhHans: "新解释：" + text, zhHant: "新解釋：" + text });
+  assert.deepEqual(PointSchema.parse(changed.body), d.sections[1].points[0]);
 
   /* Adding returns the point the front end shows: no time, the student's own. It goes last in its section. */
   const added = await s.call("POST", `/lectures/${id}/points`, { token, json: { section: 0, text: "Bring a calculator." } });
   assert.equal(added.status, 200);
-  assert.deepEqual(PointSchema.parse(added.body), { t: null, text: "Bring a calculator.", mine: true, off: false, slide: null });
+  assert.deepEqual(PointSchema.parse(added.body), { t: null, text: "Bring a calculator.", mine: true, off: false, slide: null, id: added.body.id });
   await s.call("POST", `/lectures/${id}/points`, { token, json: { section: 0, text: "Past papers are on the course page." } });
   d = await getDetail(s, token, id);
   assert.deepEqual(d.sections[0].points.map(p => p.text), ["The midterm is on 26 November.", "Bring a calculator.", "Past papers are on the course page."]);

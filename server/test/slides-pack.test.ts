@@ -41,7 +41,8 @@ test("a study pack from slides alone: not one of the month's lectures, the PDF r
   assert.deepEqual([d.alerts, d.transcript, d.progress], [[], [], undefined]);
   assert.deepEqual(d.slides, [{ n: 1, title: "Page 1", image: null }, { n: 2, title: "Page 2", image: null }]);
   assert.deepEqual(d.sections.map(x => [x.title, x.slides, x.start, x.end]), [["Page 1", "Slide 1", 0, 0], ["Page 2", "Slide 2", 0, 0]]);
-  assert.deepEqual(d.sections[0].points[0], { t: null, text: "Slide 1 explained: Course admin", zhHant: "第 1 頁的解釋。", zhHans: "第 1 页的解释。", off: false, slide: 1 });
+  assert.deepEqual(d.sections[0].points[0], { t: null, text: "Slide 1 explained: Course admin", zhHant: "第 1 頁的解釋。", zhHans: "第 1 页的解释。", off: false, slide: 1, id: d.sections[0].points[0].id });
+  assert.ok(d.sections.flatMap(x => x.points).every(p => /^[A-Za-z0-9]{8}$/.test(p.id!)), "every point has an id");
   assert.ok(d.sections.flatMap(x => x.points).every(p => p.t === null && p.off === false && p.slide && !p.mine));
   assert.deepEqual(d.quiz.map(q => q.t), [null]); assert.equal(d.flashcards.length, 1); assert.deepEqual(d.summary, ["Opportunity cost is the next best alternative given up."]);
 
@@ -172,7 +173,7 @@ test("adding a recording to a study pack: refused when the month's lectures are 
   const { id: busy } = await slidesLecture(s2, token2, { finish: false });
   await s2.call("POST", `/lectures/${busy}/finish`, { token: token2, json: {} });
   const refused = await s2.call("POST", `/lectures/${busy}/recording`, { token: token2, body: recording() });
-  assert.equal(refused.status, 409); assert.equal(refused.body.message, "Hal is still reading the slides. Add the recording when the study pack is ready.");
+  assert.equal(refused.status, 409); assert.equal(refused.body.message, "Halfold is still reading the slides. Add the recording when the study pack is ready.");
   s2.notes.gate = null; open(); await s2.pipeline.idle();
 });
 

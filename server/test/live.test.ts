@@ -301,7 +301,7 @@ test("Catch me up: nothing yet; the last five minutes; the model failing; not fo
 
   s.catchUp.replies.push(new Error("the reply had no points"));
   const failed = await s.call("POST", `/lectures/${id}/catch-up`, { token });
-  assert.equal(failed.status, 502); assert.equal(failed.body.message, "Hal could not sum up the last few minutes just now. Try again in a moment.");
+  assert.equal(failed.status, 502); assert.equal(failed.body.message, "Halfold could not sum up the last few minutes just now. Try again in a moment.");
   assert.equal(s.store.costs().filter(c => c.stage === "catchup").length, 3);   // paid for even when unusable
 
   const up = await uploadedLecture(s, token);
