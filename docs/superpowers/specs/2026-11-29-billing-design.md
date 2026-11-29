@@ -93,7 +93,7 @@
 
 ### 录音保留
 
-规则照旧：免费的录音保留 30 天（`free.audioDays`），付费期间一直保留，付费结束后再留 30 天（`audio.ts` 的 `keptUntil`）。“付费期间”是学期通有效、或者“按小时付”开着；“付费结束那天”是学期通结束那天或者关掉“按小时付”那天，取最近的那个。
+规则照旧：免费的录音保留 30 天（`free.audioDays`），付费期间一直保留，付费结束后再留 30 天（`audio.ts` 的 `keptUntil`）。“付费期间”是学期通有效、或者“按小时付”开着而且至少有一次充值付成功了（终审时定：打开按小时付不花钱，光打开不能让录音一直留着；只打开、没充过钱的按免费的 30 天算）；“付费结束那天”是学期通结束那天或者关掉“按小时付”那天，取最近的那个。
 
 ## 做法
 
@@ -150,7 +150,7 @@
 | `GET /plans` | 先留着，给现在还没换的设置页用：两张卡片“Free”和“Semester pass”。前端换成方案页之后可以删。 |
 | `GET /shared/:id`、`POST /shared/:id/save` | 带了有效 token 时记一个读者（见“替全班录音”）；不带 token 照旧能看。 |
 
-付款完成回到 `<站点>/#/plan`（`successUrl` 和 `cancelUrl`）。webhook 照旧，`checkout.session.completed` 按 `checkouts.kind` 进账（充值加一行 `money`；学期通写 `billing_state.term_until`）；`charge.refunded`、`charge.dispute.closed` 按付款找到 Checkout，充值的扣余额，学期通全额退的结束学期通。“不只靠 webhook”（回到页面时去问还开着的 Checkout）照旧。
+付款完成或取消回到 `<站点>/#/settings`（`successUrl` 和 `cancelUrl`；终审时定：现在的前端没有 `#/plan`，回到那里是 “Page not found”）。加方案页的前端 PR 把 `server/src/billing.ts` 里的常量 `PAID_RETURN` 改成 `/#/plan`。webhook 照旧，`checkout.session.completed` 按 `checkouts.kind` 进账（充值加一行 `money`；学期通写 `billing_state.term_until`）；`charge.refunded`、`charge.dispute.closed` 按付款找到 Checkout，充值的扣余额，学期通全额退的结束学期通。“不只靠 webhook”（回到页面时去问还开着的 Checkout）照旧。
 
 `GET /home` 里旧的 `usage` 先留着，免得现在的页面坏掉：`minutesToday` 照算，`minutesLimit` 给 1440（一天，等于不拦），不再给 `lecturesThisMonth`、`lecturesLimit`；`audioDays` 照旧按方案给。前端换成方案页后再去掉。
 
@@ -194,7 +194,7 @@
 - `GET /home` 的 `billing` 每个字段，和设计师 `localBilling()` 的格式逐项对上。
 - 现场录音中的提示。
 - `plans.json` 新格式的检查和旧格式的报错。
-- 录音保留：按小时付开着时一直保留、关掉后 30 天、学期通结束后 30 天。
+- 录音保留：按小时付开着而且充值付过时一直保留（只打开、没充过钱的 30 天，终审时定）、关掉后 30 天、学期通结束后 30 天。
 
 前端不在这个 PR 里改（`GET /plans` 和 `usage` 留着就是为了这个）。
 
