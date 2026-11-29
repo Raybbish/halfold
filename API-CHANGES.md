@@ -297,7 +297,7 @@
 后端的回复：
 
 - `POST /session/code`：邮箱格式不对 400；设了 `EMAIL_DOMAINS` 而邮箱不在其中 400；同一邮箱一分钟内再要 429（`A code was sent to this address less than a minute ago. ...`），一小时内超过 5 次 429；所有邮箱一小时内合计超过 `LOGIN_CODES_PER_HOUR` 429；发信失败 502。
-- `POST /session`：码不是 6 位数 400；码错 401（`That code is not right. ...`），错 5 次码作废；码过期（默认 10 分钟）401。码对但邮箱是新的、又没给邀请码：403（`This email is new to Sidenote. Enter your invite code ...`），码仍然有效，前端带上邀请码再发一次即可。邀请码无效 403；邀请码已经绑了别的邮箱 403。
+- `POST /session`：码不是 6 位数 400；码错 401（`That code is not right. ...`），错 5 次码作废；码过期（默认 10 分钟）401。码对但邮箱是新的、又没给邀请码：403（`This email is new to Sidenote. Enter your invite code ...`），码仍然有效，前端带上邀请码再发一次即可。邀请码无效 403；邀请码已经绑了别的邮箱 403。`inviteCode` 不是邀请码时，会当成学生的推广码或活动码：有效就新建一个账号绑上这个邮箱，并用掉这个码（送时长，一个码可以注册很多人）；码不存在、过期或用满回同样的 403 `That invite code is not valid.`。`SIGN_IN=invite` 不认推广码。
 - 旧页面只发 `{ inviteCode, name }` 时回 400，提示刷新页面。
 - 登录 90 天不用（`SESSION_DAYS`）就失效，回 401，前端按原规则跳到登录页。
 
@@ -589,7 +589,11 @@
 - `paid`：付费每周上限（54000）和本周所有要算时长的课的秒数。
 - `payg`：`ratePerHour` 4、`monthlyCap` 118、`monthSeconds` 本月从余额付的秒数、`monthAmount` 本月扣的钱（港币，一位小数）、`billOn` 这个月最后一天、`method` 打开时 `"balance"` 否则 `null`、`cardLast4` 永远 `""`（不存卡）、`balance` 余额、`topUpOptions` `[50, 118, 236]`。
 - `term`：`price` 398、`endsOn` 现在买的学期通到哪天（学期通有效时是学生自己那张的最后一天；没有可卖的日期时 `null`）。
-- `classReaders` 5；`classFree` 暂时 `[]`；`promo` `{ applied: 用过的码或 null, bonusSeconds: 10800 }`；`referral` 暂时 `null`。
+- `classReaders` 5；`classFree` 暂时 `[]`；`promo` `{ applied: 用过的码或 null, bonusSeconds: 10800 }`；`referral` `{ code, signups, paid, earned: 0, sharePct: 0, bonusSecondsPerSignup: 3600 }`（`code` 是学生自己的推广码，6 位大写字母和数字，第一次读到时生成；`signups` 用过他码的人数，`paid` 其中充值或买过学期通的人数）。
+
+### `POST /billing/promo`
+
+body `{ code }`（不分大小写，空格去掉），成功回 `{ billing }`（同 `GET /home` 的 `billing`），给这个账号加 `promo.bonusHours`（活动码按它自己的时长）。每个账号一次（注册时已经用了推广码的也算）。4xx 带 `message`：码不存在、活动码过期或用满 404；已经用过 409；账号不是新账号（`signed_up_at` 超过 14 天，或为空的老账号）409；自己的码 400。推广码的主人在这个新用户第一堂算时长的课写好笔记后多 1 小时（只给一次）。
 
 ### 402 和 429 带 `reason`
 

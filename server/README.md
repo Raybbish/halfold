@@ -26,6 +26,7 @@ npm start                 # http://localhost:8787
 | `npm start` / `npm run dev` | 启动；`dev` 改了代码会自动重启 |
 | `npm test` | 类型检查和全部测试（转写服务和 DeepSeek 用假实现，不花钱） |
 | `npm run invite -- add <code> [名字]` / `new` / `list` | 管理邀请码。一个码就是一个账号；邮箱第一次登录时用一次，绑定后用邮箱登录 |
+| `npm run promo -- new <码> --hours N [--until YYYY-MM-DD] [--max N]` / `list` | 活动码：送 N 小时录音时长，新邮箱注册时填在邀请码一栏，或新账号在设置里填；`--until` 是最后一天，`--max` 是最多用几次。学生自己的推广码不用建，第一次看主页时生成 |
 | `npm run plan -- list` / `show <邮箱或邀请码>` / `give <邮箱或邀请码> --hours N` / `give <邮箱或邀请码> --term-until YYYY-MM-DD` | 看每个学生的方案、余额和本周用量；送推广时长，或给学期通到某一天（测试的人，用 FPS、PayMe 转账的人），不经过 Stripe |
 | `npm run costs` | 每堂课的成本，以及 INTEGRATION.md 第 10 节要的数字；补传课件和复习包的成本；同一堂课去重的合并率和每堂课的录音份数 |
 | `npm run feedback` | 学生在课堂页 “What is wrong in these notes?” 里写的反馈，新的在前（`-- --all` 看全部） |

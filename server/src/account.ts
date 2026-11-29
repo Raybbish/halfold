@@ -66,6 +66,9 @@ export function accountRoutes(deps: Deps) {
     return c.json<UrlReply>({ url: await billing.topUp(store.user(c.get("user").id)!, amount, webBase(c, deps)) });
   });
 
+  /* {code}: a promo code, after signing up, for the first days of an account (promo.ts usePromo) -> {billing}. */
+  r.post("/billing/promo", async c => c.json({ billing: billing.applyPromo(c.get("user").id, (await jsonBody(c)).code) }));
+
   return r;
 }
 

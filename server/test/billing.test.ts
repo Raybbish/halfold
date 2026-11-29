@@ -44,7 +44,8 @@ test("GET /home billing: the free plan's numbers before anything is recorded", a
     payg: { ratePerHour: 4, monthlyCap: 118, monthSeconds: 0, monthAmount: 0, billOn: addDays(monthOf(new Date(), s.config.timezone).next, -1),
       method: null, cardLast4: "", balance: 0, topUpOptions: [50, 118, 236] },
     term: { price: 398, endsOn: termEndsOn(s.config.plans, today(s)) },
-    classReaders: 5, classFree: [], promo: { applied: null, bonusSeconds: 10800 }, referral: null
+    classReaders: 5, classFree: [], promo: { applied: null, bonusSeconds: 10800 },
+    referral: { code: h.billing!.referral!.code, signups: 0, paid: 0, earned: 0, sharePct: 0, bonusSecondsPerSignup: 3600 }
   });
   /* The day the free time comes back is a Monday, after today. */
   assert.equal(new Date(h.billing!.free.resetsOn + "T00:00:00Z").getUTCDay(), 1);

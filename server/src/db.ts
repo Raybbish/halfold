@@ -298,6 +298,12 @@ export class Store {
     const r = this.db.prepare("SELECT * FROM billing_state WHERE user_id = ?").get(userId) as BillingStateRow | undefined;
     return r ?? { user_id: userId, payg_on: 0, payg_since: null, payg_off_at: null, term_until: null, term_checkout: null, promo_used: null, referral_code: null, referred_by: null, referral_rewarded: 0 };
   }
+  /* People who used this student's referral code, and how many of them have paid (a completed top up or semester pass). */
+  referredCount(userId: string) { return Number((this.db.prepare("SELECT COUNT(*) AS n FROM billing_state WHERE referred_by = ?").get(userId) as { n: number }).n); }
+  referredPaid(userId: string) {
+    return Number((this.db.prepare(`SELECT COUNT(DISTINCT c.user_id) AS n FROM checkouts c JOIN billing_state b ON b.user_id = c.user_id
+      WHERE b.referred_by = ? AND c.status = 'complete' AND c.kind IN ('topup', 'term')`).get(userId) as { n: number }).n);
+  }
   /* Only the fields given change; one given as undefined is left as it is (not set to NULL). */
   setBillingState(userId: string, p: Partial<Omit<BillingStateRow, "user_id">>) {
     const keys = (Object.keys(p) as (keyof typeof p)[]).filter(k => p[k] !== undefined);
@@ -354,6 +360,13 @@ export class Store {
     const c = normCode(code); if (!c) throw new Error("empty invite code");
     this.db.prepare("INSERT OR IGNORE INTO users (id, invite_code, name, zh_default, created_at) VALUES (?, ?, ?, 1, ?)").run("u" + randomId(12), c, name, now());
     return this.userByCode(c)!;
+  }
+  /* An account made from a promo code at sign-in: it has no invite code of its own, so it gets a random internal one
+     (invite_code is required and unique), and the email is bound from the start. */
+  createEmailUser(email: string, name: string): UserRow {
+    const id = "u" + randomId(12), at = now();
+    this.db.prepare("INSERT INTO users (id, invite_code, name, zh_default, created_at, email, signed_up_at) VALUES (?, ?, ?, 1, ?, ?, ?)").run(id, "promo-" + randomId(10), name, at, email, at);
+    return this.user(id)!;
   }
   userByCode(code: string) { return this.db.prepare("SELECT * FROM users WHERE invite_code = ?").get(normCode(code)) as UserRow | undefined; }
   listUsers() { return this.db.prepare("SELECT * FROM users ORDER BY created_at").all() as unknown as UserRow[]; }

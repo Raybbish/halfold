@@ -25,6 +25,7 @@ import type { CheckoutRow, LectureRow, Store, UsageRow, UserRow } from "./db";
 import { fail } from "./http/errors";
 import { carryInto, split, type Allowance, type PlanId } from "./meter";
 import { isLive, type Meter } from "./pipeline";
+import { normPromo, referralCode, usePromo } from "./promo";
 import { minorUnits, money, symbol, termEndsOn } from "./plans";
 import type { CheckoutInfo, PaymentEvent, Payments } from "./pay/stripe";
 import { readCharge, readCheckout, readDispute } from "./pay/stripe";
@@ -138,8 +139,25 @@ export class Billing implements Meter {
   }
   /* The lecture failed: the student got nothing from it, so it uses nothing (and its charge comes back). Try again counts it again. */
   failed(lectureId: string) { this.d.store.dropUsage(lectureId); }
-  /* Notes saved. Nothing to do yet (a referral is rewarded after the new student's first notes). */
-  noted(_lectureId: string) {}
+  /* Notes saved. A student who came with someone's referral code makes that person's hour when their first lecture that
+     counts has its notes: not for a slides-only pack or a saved copy (no usage row), and once (referral_rewarded), so
+     that a pile of new addresses earns nothing before they have used Halfold. Runs after saveNotes, outside its transaction. */
+  noted(lectureId: string) {
+    const { store } = this.d, l = store.lecture(lectureId);
+    if (!l || !store.usage(lectureId)) return;
+    store.atomic(() => {
+      const s = store.billingState(l.user_id);
+      if (!s.referred_by || s.referral_rewarded) return;
+      store.addBonus(s.referred_by, Math.round(this.book.referral.bonusHours * HOUR), "referral:" + l.user_id);
+      store.setBillingState(l.user_id, { referral_rewarded: 1 });
+    });
+  }
+
+  /* POST /billing/promo: a code given after signing up. */
+  applyPromo(userId: string, code: unknown, at = new Date()): BillingView {
+    usePromo(this.d.store, this.book, userId, normPromo(code), at, this.tz);
+    return this.view(userId, at);
+  }
 
   /* ---------- what is refused ---------- */
   /* Before a lecture that records starts (POST /lectures) and again when its recording arrives (an upload, a link):
@@ -185,7 +203,8 @@ export class Billing implements Meter {
       term: { price: b.term.price, endsOn: this.termEnd(userId, at) },
       classReaders: b.classReaders, classFree: [],
       promo: { applied: state.promo_used, bonusSeconds: Math.round(b.promo.bonusHours * HOUR) },
-      referral: null
+      referral: { code: referralCode(store, userId), signups: store.referredCount(userId), paid: store.referredPaid(userId), earned: 0, sharePct: 0,
+        bonusSecondsPerSignup: Math.round(b.referral.bonusHours * HOUR) }
     };
   }
   /* The last day of the student's own pass while it runs; else of a pass bought now (null: none is for sale). */
