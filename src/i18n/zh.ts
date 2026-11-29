@@ -61,7 +61,7 @@ export const ZH: Record<string, string> = {
   "A code was sent to this address less than a minute ago. Check your inbox and spam folder, or ask again in a minute.": "一分鐘內已寄出登入碼。請查看收件匣和垃圾郵件，或一分鐘後再試。",
   "Halfold could not send the email just now. Try again in a moment.": "Halfold 暫時無法寄出電郵，請稍後再試。",
   /* shell */
-  "New lecture": "新增課堂", "Home": "主頁", "Settings": "設定", "Courses": "課程", "Add a course": "新增課程", "One more and Hal gets a gold corner.": "再錄一堂，Hal 就有金色摺角。", "Return": "返回", "Sample data": "示例資料",
+  "New lecture": "新增課堂", "Home": "主頁", "Settings": "設定", "Courses": "課程", "Add a course": "新增課程", "Return": "返回", "Sample data": "示例資料",
   "Unfinished": "未完成", "Make notes from it": "用它整理筆記", "Discard it": "捨棄", "Recording discarded": "錄音已捨棄",
   "You are offline. Recording still works and is sent when you are back online.": "你目前離線。錄音仍可繼續，恢復連線後會自動送出。",
   /* home */
@@ -73,14 +73,14 @@ export const ZH: Record<string, string> = {
   "Midterm": "期中考", "Deadline": "截止日期", "Exam hint": "考試提示", "Quiz": "小測", "Final": "期末考",
   /* course and review pack */
   "This course does not exist": "找不到這個課程", "It may have been removed.": "它可能已被移除。", "Exam review pack": "考試溫習包", "Open review pack": "開啟溫習包", "Add the first one": "新增第一堂",
-  "Review pack": "溫習包", "Print or save as PDF": "列印或儲存為 PDF", "Hal is still building this pack": "Hal 還在製作這個溫習包", "It takes a few minutes for a full course.": "整個課程需要幾分鐘。", "Check again": "再檢查一次",
-  "One sheet for the whole course": "整個課程，一份搞定", "Hal reads every lecture in this course and writes one revision sheet grouped by topic, a list of everything the lecturer flagged for the exam, and a mock exam.": "Hal 會讀完這個課程的每一堂課，寫出一份按主題分組的溫習重點、老師為考試強調過的所有內容，以及一份模擬試題。",
+  "Review pack": "溫習包", "Print or save as PDF": "列印或儲存為 PDF", "Halfold is still building this pack": "Halfold 還在製作這個溫習包", "It takes a few minutes for a full course.": "整個課程需要幾分鐘。", "Check again": "再檢查一次",
+  "One sheet for the whole course": "整個課程，一份搞定", "Halfold reads every lecture in this course and writes one revision sheet grouped by topic, a list of everything the lecturer flagged for the exam, and a mock exam.": "Halfold 會讀完這個課程的每一堂課，寫出一份按主題分組的溫習重點、老師為考試強調過的所有內容，以及一份模擬試題。",
   "Make review pack": "製作溫習包", "Nothing to revise yet": "暫時沒有可溫習的內容", "This course has no finished lecture notes. Add a lecture, then make the pack again.": "這個課程還沒有完成的課堂筆記。先新增一堂課，再製作溫習包。",
   "What the lecturer flagged": "老師強調過的", "Revision sheet": "溫習重點", "Mock exam": "模擬試題", "Open a question to see the options and the answer.": "展開題目可看到選項和答案。", "Answer": "答案",
-  "Hal is building your review pack": "Hal 正在製作你的溫習包", "Reading every lecture in this course.": "正在讀這個課程的每一堂課。",
+  "Halfold is building your review pack": "Halfold 正在製作你的溫習包", "Reading every lecture in this course.": "正在讀這個課程的每一堂課。",
   /* lecture */
   "This lecture does not exist": "找不到這堂課", "It may have been deleted.": "它可能已被刪除。", "This lecture does not exist.": "找不到這堂課。",
-  "Hal is still writing these notes": "Hal 還在寫這份筆記", "This usually takes a minute or two after the lecture ends.": "課堂結束後通常需要一兩分鐘。",
+  "Halfold is still writing these notes": "Halfold 還在寫這份筆記", "This usually takes a minute or two after the lecture ends.": "課堂結束後通常需要一兩分鐘。",
   "The sample data has full notes for one lecture, ECON 1001 week 9. Every lecture uses this same page.": "示例資料只有 ECON 1001 第 9 週一堂課有完整筆記。每堂課都使用同一個頁面。",
   "Notes": "筆記", "Slides": "簡報", "Transcript": "逐字稿", "Only what is not on the slides": "只看簡報上沒有的內容", "Edit notes": "編輯筆記",
   "No notes in this lecture.": "這堂課沒有筆記。", "Something wrong in these notes?": "筆記有錯？", "Tell us": "告訴我們", "Nothing to show with this filter.": "這個篩選條件下沒有內容。",
@@ -97,7 +97,7 @@ export const ZH: Record<string, string> = {
   "Rename": "重新命名", "Delete lecture": "刪除課堂", "Rename lecture": "重新命名課堂", "Title": "標題", "Save title": "儲存標題", "Title saved": "已儲存標題",
   "Delete this lecture?": "刪除這堂課？", "Keep lecture": "保留課堂", "Lecture deleted": "課堂已刪除",
   "Edit note": "編輯筆記", "Note": "筆記", "Save note": "儲存筆記", "Note saved": "已儲存筆記", "Note added": "已新增筆記", "Delete this note?": "刪除這條筆記？", "Keep note": "保留", "Delete note": "刪除筆記", "Note deleted": "已刪除筆記",
-  "What is wrong in these notes?": "這份筆記哪裡不對？", "Tell us what the lecturer actually said, or what is missing": "告訴我們老師實際說了甚麼，或者漏了甚麼", "Send": "送出", "Thank you. This helps Hal write better notes.": "謝謝你，這能幫 Hal 把筆記寫得更好。",
+  "What is wrong in these notes?": "這份筆記哪裡不對？", "Tell us what the lecturer actually said, or what is missing": "告訴我們老師實際說了甚麼，或者漏了甚麼", "Send": "送出", "Thank you. This helps Halfold write better notes.": "謝謝你，這能幫 Halfold 把筆記寫得更好。",
   /* new lecture */
   "How to add the lecture": "新增課堂的方式", "Record now": "現在錄音", "Use this device's microphone during class.": "上課時使用這部裝置的麥克風。", "Audio or video file you already have.": "你已有的錄音或影片檔。",
   "Paste a lecture video link": "貼上課堂影片連結", "For classes with an online replay.": "適用於有網上重溫的課堂。", "Record an online class": "錄網上課堂",
@@ -123,7 +123,7 @@ export const ZH: Record<string, string> = {
   "Move to another course": "移到其他課程", "Move lecture": "移動課堂",
   /* adding slides after the lecture (added after the migration) */
   "Add slides": "加入簡報", "No slides for this lecture yet.": "這堂課還沒有簡報。", "Slides added": "已加入簡報",
-  "Hal is putting the notes under the slides": "Hal 正在把筆記放到簡報下", "This usually takes a minute or two. Your own notes and edits stay.": "通常需要一兩分鐘。你自己加的筆記和修改都會保留。",
+  "Halfold is putting the notes under the slides": "Halfold 正在把筆記放到簡報下", "This usually takes a minute or two. Your own notes and edits stay.": "通常需要一兩分鐘。你自己加的筆記和修改都會保留。",
   "The slides could not be added. The notes are as they were.": "未能加入簡報，筆記維持原樣。", "Still working. The notes will be under the slides when ready.": "仍在處理中。完成後筆記會放到簡報下。",
   /* searching the notes of every lecture (added after the migration) */
   "Found in the notes": "在筆記裡找到", "Searching the notes": "正在搜尋筆記",
@@ -132,7 +132,7 @@ export const ZH: Record<string, string> = {
   "On a phone, keep this page open and the screen on.": "用手機時，請保持這個頁面開啟、螢幕亮著。", "Not now": "暫時不要",
   /* recording */
   "Recording time": "錄音時間", "Microphone level": "麥克風音量", "Discard": "捨棄", "Pause": "暫停", "Resume": "繼續", "End and make notes": "結束並整理筆記", "Live transcript": "即時逐字稿",
-  "Text appears about half a minute after the lecturer starts speaking.": "老師開始說話後約半分鐘會出現文字。", "Lost the thread?": "跟不上了？", "Hal sums up the last five minutes so you can rejoin the class.": "Hal 會總結剛才五分鐘，讓你重新跟上。",
+  "Text appears about half a minute after the lecturer starts speaking.": "老師開始說話後約半分鐘會出現文字。", "Lost the thread?": "跟不上了？", "Halfold sums up the last five minutes so you can rejoin the class.": "Halfold 會總結剛才五分鐘，讓你重新跟上。",
   "Reading back": "正在回看", "The last five minutes": "剛才五分鐘", "Dismiss": "知道了", "Discard this recording?": "捨棄這段錄音？", "Nothing recorded so far will be kept.": "目前錄下的內容都不會保留。", "Keep recording": "繼續錄音", "Discard recording": "捨棄錄音", "Microphone": "麥克風",
   "Microphone access was blocked. Allow it in the browser's site settings, then start again.": "麥克風權限被封鎖。請在瀏覽器的網站設定中允許，然後重新開始。", "No microphone was found on this device.": "這部裝置找不到麥克風。", "This browser cannot record here.": "這個瀏覽器無法在這裡錄音。",
   "No sound was shared. Start again, choose a browser tab and turn on the option to share tab audio.": "沒有分享到聲音。請重新開始，選擇一個瀏覽器分頁，並開啟分享分頁音訊的選項。",
@@ -140,7 +140,7 @@ export const ZH: Record<string, string> = {
   "Connection lost. Recording continues and the audio will be sent when you are back online. Keep this page open.": "連線中斷。錄音會繼續，恢復連線後會自動送出。請保持這個頁面開啟。",
   "Sharing stopped, so the recording has ended.": "分享已停止，錄音隨之結束。", "Sending the last of the audio": "正在送出最後一段音訊", "Keep this page open.": "請保持這個頁面開啟。", "Waiting for a connection": "等待連線",
   "Try again": "再試一次",
-  "Hal is writing your notes": "Hal 正在寫你的筆記", "Transcribing, sticking points to slides, and writing flashcards and a quiz. This usually takes a minute or two.": "正在轉寫、把重點貼到簡報上，並編寫閃卡和測驗。通常需要一兩分鐘。",
+  "Halfold is writing your notes": "Halfold 正在寫你的筆記", "Transcribing, sticking points to slides, and writing flashcards and a quiz. This usually takes a minute or two.": "正在轉寫、把重點貼到簡報上，並編寫閃卡和測驗。通常需要一兩分鐘。",
   "Notes are ready": "筆記準備好了", "Still working. The notes will appear in the lecture when ready.": "仍在處理中。完成後筆記會出現在課堂裡。",
   /* settings */
   "Name": "名字", "Language usually spoken in class": "課堂通常使用的語言", "Show 中文解釋 under each point by default": "預設在每個重點下顯示中文解釋", "Interface language": "介面語言", "Save settings": "儲存設定", "Settings saved": "已儲存設定",
@@ -163,11 +163,11 @@ export const ZH: Record<string, string> = {
   "Anyone with the link can read the notes, transcript, flashcards and quiz, and play the recording. They cannot see your other lectures.": "任何有連結的人都可以看這份筆記、逐字稿、閃卡和測驗，也可以播放錄音，但看不到你的其他課堂。",
   "The recording, notes, flashcards, quiz and any shared link will be removed. This cannot be undone.": "錄音、筆記、閃卡、測驗和已分享的連結都會被移除，而且無法復原。",
   /* lectures whose notes are missing */
-  "Not written": "未能完成", "Not finished": "未完成", "These notes could not be written": "這份筆記未能完成", "Your recording is safe. Hal can try again from it.": "你的錄音還在，Hal 可以用它再試一次。",
+  "Not written": "未能完成", "Not finished": "未完成", "These notes could not be written": "這份筆記未能完成", "Your recording is safe. Halfold can try again from it.": "你的錄音還在，Halfold 可以用它再試一次。",
   "This lecture is being recorded": "這堂課正在錄音", "The notes are written when you end the recording.": "結束錄音後就會整理筆記。",
   "This lecture was never finished": "這堂課沒有完成", "It was started, but its notes were not made. Finish it from what was recorded, send the recording again, or delete it.": "這堂課已經開始，但筆記沒有整理出來。可以用已錄下的內容完成、重新傳送錄音，或刪除它。",
   "Make notes from what was recorded": "用已錄下的內容整理筆記", "Send a recording file": "傳送錄音檔案", "Make notes from the link": "用連結整理筆記",
-  "This recording was not finished": "這段錄音沒有完成", "The page was closed before the recording ended. Hal can still write notes from the part that was saved.": "頁面在錄音結束前被關閉了。Hal 仍然可以用已儲存的部分整理筆記。",
+  "This recording was not finished": "這段錄音沒有完成", "The page was closed before the recording ended. Halfold can still write notes from the part that was saved.": "頁面在錄音結束前被關閉了。Halfold 仍然可以用已儲存的部分整理筆記。",
   "Make notes from what was saved": "用已儲存的部分整理筆記", "This usually takes a minute or two.": "通常需要一兩分鐘。",
   "The notes could not be written. You can try again from the lecture.": "筆記未能完成，可以在課堂頁再試一次。",
   /* notes written in the background, and notices that link to the lecture */
@@ -199,8 +199,8 @@ export const ZH: Record<string, string> = {
   /* lecture page: topics, one dialog for title and course, share to an app */
   "In short": "重點摘要", "What was said, as heard live": "剛才說了甚麼（即時逐字稿）",
   "The live transcript, to read while the notes are written. The notes may correct some words.": "筆記整理期間可以先看這份即時逐字稿。筆記可能會更正部分字詞。",
-  "Hal is putting your notes under the slides. This takes a minute or two, and you can keep reading.": "Hal 正在把筆記放到簡報下，需要一兩分鐘，你可以繼續閱讀。",
-  "Slides added. Hal is putting your notes under them.": "已加入簡報，Hal 正在把筆記放到每一頁下。", "Your notes are now under the slides.": "筆記已經放到簡報下。",
+  "Halfold is putting your notes under the slides. This takes a minute or two, and you can keep reading.": "Halfold 正在把筆記放到簡報下，需要一兩分鐘，你可以繼續閱讀。",
+  "Slides added. Halfold is putting your notes under them.": "已加入簡報，Halfold 正在把筆記放到每一頁下。", "Your notes are now under the slides.": "筆記已經放到簡報下。",
   "The slides could not be matched to the notes. The notes are as they were.": "未能把簡報和筆記對上，筆記維持原狀。",
   "Building the review pack": "正在整理溫習包", "Your review pack is ready.": "溫習包整理好了。",
   "You do not have to wait here. This page updates by itself, and Halfold tells you when the pack is ready.": "不用在這裡等。這個頁面會自動更新，溫習包整理好時 Halfold 會通知你。", "Topics": "主題", "Collapse all topics": "收起全部主題", "Expand all topics": "展開全部主題", "Edit title and course": "編輯標題和課程", "Save changes": "儲存變更", "Changes saved": "已儲存變更", "Send to an app": "傳送到應用程式",
@@ -282,7 +282,7 @@ export const ZH: Record<string, string> = {
   "Slide deck": "簡報", "Drop the lecturer's slide deck here as a PDF, or": "把老師的簡報（PDF）拖到這裡，或", "choose a PDF": "選擇 PDF",
   "Make the study pack": "製作學習包", "Choose the slide deck to read.": "請選擇要讀的簡報。", "Uploading the slides": "正在上載簡報",
   "No recording is needed, and this does not use your recording time. You can add a recording of the class to it later.": "不用錄音，也不會用到你的錄音時間。之後可以再把這堂課的錄音加進來。",
-  "Hal is reading your slides": "Hal 正在讀你的簡報",
+  "Halfold is reading your slides": "Halfold 正在讀你的簡報",
   "Explanations, key points, flashcards and a quiz, slide by slide. This usually takes about a minute.": "逐頁寫出講解、重點、閃卡和測驗，通常約需一分鐘。",
   "This study pack could not be written": "這份學習包未能完成",
   "Something went wrong while the slide deck was being read. The file is still saved.": "讀取簡報時出了問題。檔案仍然保留著。",

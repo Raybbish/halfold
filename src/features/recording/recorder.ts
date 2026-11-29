@@ -1,11 +1,12 @@
 /* ---------- recording ----------
    live = what the recording screen shows; rec = the recorder's moving parts.
-   The clock and the level meter write to the page directly (.clk, #lvl), several times a second, without a redraw. */
+   The clock and the level meter write to the page directly (.clk, #lvl), several times a second, without a redraw.
+   The large clock on the recording page (.clk.bigtime) is written 00:00, the small ones 0:00. */
 import type { Alert, Lecture, Line, Mark, Source } from "../../types";
 import { CONFIG } from "../../config";
 import { api } from "../../api/api";
 import { DATA } from "../../api/mock";
-import { fmt, mins, wait } from "../../lib/helpers";
+import { clock2, fmt, mins, wait } from "../../lib/helpers";
 import { idb } from "../../lib/idb";
 import { bump } from "../../lib/bus";
 import { R, S, course, lecture } from "../../state/app";
@@ -15,14 +16,14 @@ import { outbox, dropped, flush, applyChunk } from "./outbox";
 import { mark } from "./orphan";
 import { tabStream } from "./tabAudio";
 
-export const live = { id: null as string | null, courseCode: "", title: "", courseId: "", savedTitle: "", savedCourse: "", sec: 0, acc: 0, paused: false, held: false, segs: [] as Line[], alert: null as Alert | null, recap: null as string[] | null, recapBusy: false, marks: [] as Mark[], mic: "off" as "off" | "on" | "lost" | "none", micNote: "", netNote: "", active: false, offline: false };
+export const live = { id: null as string | null, source: "record" as Source, courseCode: "", title: "", courseId: "", savedTitle: "", savedCourse: "", sec: 0, acc: 0, paused: false, held: false, segs: [] as Line[], alert: null as Alert | null, recap: null as string[] | null, recapBusy: false, marks: [] as Mark[], mic: "off" as "off" | "on" | "lost" | "none", micNote: "", netNote: "", active: false, offline: false };
 export const rec = { full: null as MediaStream | null, stream: null as MediaStream | null, mr: null as MediaRecorder | null, seq: 0, wake: null as WakeLockSentinel | null, ctx: null as AudioContext | null, an: null as AnalyserNode | null, tick: null as ReturnType<typeof setInterval> | null, feed: null as ReturnType<typeof setInterval> | null, lvl: null as ReturnType<typeof setInterval> | null, last: 0, beat: 0, stopped: null as Promise<unknown> | null, hiddenAt: 0 };
 export const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
 export async function keepAwake() { try { rec.wake = await navigator.wakeLock.request("screen"); } catch (e) {} }
 export function micLost() { if (!live.active || live.mic !== "on") return; live.mic = "lost"; live.micNote = "The microphone stopped. End the recording to keep what you have so far."; if (R.a === "live") bump(); else toast(live.micNote); }
 export async function beginRecording(lec: Lecture, courseCode: string, source: Source) {
-  Object.assign(live, { id: lec.id, courseCode, title: "", courseId: lec.course, savedTitle: "", savedCourse: lec.course, sec: 0, acc: 0, paused: false, held: false, segs: [], alert: null, recap: null, marks: [], mic: "off", micNote: "", netNote: "", offline: false, active: true }); rec.seq = 0;
+  Object.assign(live, { id: lec.id, source, courseCode, title: "", courseId: lec.course, savedTitle: "", savedCourse: lec.course, sec: 0, acc: 0, paused: false, held: false, segs: [], alert: null, recap: null, marks: [], mic: "off", micNote: "", netNote: "", offline: false, active: true }); rec.seq = 0;
   try {
     if (!navigator.mediaDevices || !window.MediaRecorder) throw Object.assign(new Error(), { name: "NotSupportedError" });
     rec.stream = source === "tab" ? await tabStream() : await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true } });
@@ -48,7 +49,7 @@ export async function beginRecording(lec: Lecture, courseCode: string, source: S
   rec.tick = setInterval(() => { const now = performance.now(), dt = (now - rec.last) / 1000; rec.last = now;
     if (now - rec.beat >= 5000) { rec.beat = now; mark(); }
     if (live.paused || live.held) return;
-    live.acc += dt; const s = Math.floor(live.acc); if (s !== live.sec) { live.sec = s; document.querySelectorAll(".clk").forEach(el => el.textContent = fmt(s)); } }, 250);
+    live.acc += dt; const s = Math.floor(live.acc); if (s !== live.sec) { live.sec = s; document.querySelectorAll(".clk").forEach(el => el.textContent = el.classList.contains("bigtime") ? clock2(s) : fmt(s)); } }, 250);
   /* Sample build only: feed the sample transcript so the screen has content. */
   if (CONFIG.USE_MOCK) rec.feed = setInterval(() => { if (live.paused) return; const s = DATA.detail.transcript[DATA.feed]; if (!s) return; DATA.feed++; applyChunk({ segments: [s], alerts: DATA.detail.alerts.filter(a => a.t === s.t) }, lec.id); }, 3000);
 }

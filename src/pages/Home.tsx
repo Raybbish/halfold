@@ -1,29 +1,52 @@
-/* ---------- home ---------- */
+/* ---------- home: the student's workspace ----------
+   The Studio design of 2026-11-25 (home(), lecRow(), datesBlock(), coursesPage() in its 40-ui-a.js): recent lectures on
+   the left, with the search box; on the right what to go over after class, the exam dates and the courses. Record now
+   (one tap, the course used last) and New lecture at the top. Ours on top of the design: the search also looks through
+   the notes on the server ("Found in the notes", GET /search), dates added by hand (POST /upcoming), the lectures being
+   uploaded or recorded right now, and the profile nudge. */
 import { useEffect, type ReactNode } from "react";
-import type { Lecture, NoteHit } from "../types";
-import { fmt, mins, plural } from "../lib/helpers";
-import { refresh } from "../lib/bus";
-import { S, colorOf, course, daysLeft, dayMon, lecture, meta, nf, setPendingPoint, setPendingPos, state } from "../state/app";
-import { t } from "../i18n";
+import type { Course, Lecture, NoteHit, Upcoming } from "../types";
+import { fmt, plural } from "../lib/helpers";
+import { refresh, bump } from "../lib/bus";
+import { S, course, daysLeft, dayMon, lecture, nf, setPendingPoint, setPendingPos, state } from "../state/app";
+import { loc, t } from "../i18n";
+import { dateText, durText, weekText } from "../i18n/dates";
 import { store } from "../lib/store";
 import { quickRecord } from "./NewLecture";
 import { live } from "../features/recording/recorder";
 import { up, uploading } from "../features/upload/upload";
+import { isWatching } from "../features/notes/watch";
 import { addToCalendar } from "../features/export";
 import { MIN_QUERY, found, norm, searchNotes } from "../features/search";
-import { Hal } from "../ui/icons";
 import { Shell, addCourseModal } from "../ui/Shell";
+import { lecturesLine } from "../ui/limit";
 import { addDateModal, removeDate } from "./radar";
-import { css } from "../ui/css";
 import { ProfileNudge } from "./Profile";
 
-/* A lecture whose recording is being uploaded right now is "Uploading", not "Not finished". A study pack made from the
-   slides alone has no length to show: "Slides" instead. */
-export const statusTag = (l: Lecture) => uploading() && up.id === l.id ? <span className="tag amber">{t("Uploading")}</span> : l.status === "processing" ? <span className="tag grey">{t("Writing notes")}</span> : l.status === "failed" ? <span className="tag red">{t("Not written")}</span>
+/* The tag at the end of a lecture's row, for a lecture that is not simply ready. A study pack made from the slides alone
+   has no length to show: "Slides" instead. */
+export const statusTag = (l: Lecture) => uploading() && up.id === l.id ? <span className="tag amber">{t("Uploading")}</span>
+  : l.status === "processing" || isWatching(l.id) ? <span className="tag grey">{t("Writing notes")}</span> : l.status === "failed" ? <span className="tag amber">{t("Needs another try")}</span>
   : l.status === "recording" ? (live.active && live.id === l.id ? <span className="tag amber">{t("Recording")}</span> : <span className="tag grey">{t("Not finished")}</span>)
-  : l.source === "slides" && !l.duration ? <span className="tag grey">{t("Slides")}</span> : null;
+  : l.source === "slides" && !l.duration ? <span className="tag">{t("Slides")}</span> : null;
 /* The New lecture page with Slides only chosen (links on Home and on the landing page). */
 export const slidesMode = () => { nf.mode = "slides"; nf.err = ""; };
+
+/* One line under a lecture's title: course, week, date, length, in the reader's language (it holds backend text, so it is
+   not translated as a whole). */
+export const subline = (l: Lecture, c: Course | undefined | null) => [c && c.code, l.week && weekText(l.week), dateText(l.date), durText(l.duration)].filter(Boolean).join(" · ");
+/* The small tile at the start of a row: the week number, or the day of the month when there is no week. */
+function tileText(l: Lecture) { if (l.week) return String(l.week).padStart(2, "0"); const d = String(l.date || "");
+  if (/^today$/i.test(d)) return String(new Date().getDate()).padStart(2, "0"); if (/^yesterday$/i.test(d)) return String(new Date(Date.now() - 864e5).getDate()).padStart(2, "0");
+  const iso = d.match(/^\d{4}-\d{2}-(\d{2})/); if (iso) return iso[1];
+  const m = d.match(/(?:^|\D)(\d{1,2})(?:\D|$)/); return m ? m[1].padStart(2, "0") : "–"; }
+/* Three tints, one after the other by course. */
+export const tint = (c: Course | undefined) => ["", "b", "c"][Math.max(0, c ? S.courses.indexOf(c) : 0) % 3];
+
+/* noCode: on a course page the course code is the heading already. */
+export function LecRow({ l, noCode }: { l: Lecture; noCode?: boolean }) { const c = course(l.course);
+  return <a className="item" href={"#/lecture/" + encodeURIComponent(l.id)}><span className={"lessonindex " + tint(c)} aria-hidden="true" data-notr="">{tileText(l)}</span><div className="lessondata"><b data-notr="">{l.title}</b><span data-notr="">{subline(l, noCode ? null : c)}</span></div>{statusTag(l)}<span className="rowarrow" aria-hidden="true">↗</span></a>;
+}
 
 /* The note matches from the server for the text in the box (features/search.ts). While a new search is on its way
    the last matches stay, so the list does not flicker with each letter typed. */
@@ -34,9 +57,10 @@ const noteHits = (): NoteHit[] => { const q = norm(state.q); return !found.off &
 function LecList() {
   const q = state.q.trim().toLowerCase(), inNotes = new Set(noteHits().map(h => h.lecture));
   const hay = (l: Lecture) => { const c = course(l.course), d = S.detail[l.id]; return [l.title, c && c.code, c && c.name, d ? d.sections.map(s => s.title + " " + s.points.map(p => p.text).join(" ")).join(" ") : ""].join(" ").toLowerCase(); };
-  const ls = (q ? S.lectures.filter(l => hay(l).includes(q) || inNotes.has(l.id)) : S.lectures).slice(0, q ? 20 : 6);
-  if (!ls.length) return <li><span className="muted">{t(!q ? "No lectures yet." : found.busy ? "Searching the notes" : "No lecture matches that search.")}</span></li>;
-  return <>{ls.map(l => { const c = course(l.course); return <li key={l.id}><i className="cdot" style={{ background: colorOf(c) }}></i><div className="grow"><a className="t" data-notr="" href={"#/lecture/" + encodeURIComponent(l.id)}>{l.title}</a><div className="small muted">{t(meta({ ...l, duration: 0 }, c))}</div></div>{statusTag(l) || <span className="small muted num">{l.duration ? t(mins(l.duration)) : ""}</span>}</li>; })}</>;
+  const all = q ? S.lectures.filter(l => hay(l).includes(q) || inNotes.has(l.id)) : S.lectures, ls = all.slice(0, q ? 30 : state.allLec ? 200 : 8);
+  if (!ls.length) return q ? <p className="empty">{t(found.busy ? "Searching the notes" : "No lecture matches that search.")}</p>
+    : <div className="empty"><p>{t("No lectures yet. Record your next class, upload a recording you already have, or start from the slide deck.")}</p><div className="brow"><a className="btn" href="#/new">{t("New lecture")}</a><a className="btn light" data-act="from-slides" href="#/new" onClick={slidesMode}>{t("Start from the slides")}</a></div></div>;
+  return <>{ls.map(l => <LecRow key={l.id} l={l} />)}{!q && all.length > ls.length ? <p style={{ marginTop: 14 }}><button className="ts" data-act="alllec" onClick={() => { state.allLec = true; bump(); }}>{t("Show all lectures")}</button></p> : null}</>;
 }
 
 /* The query's words marked in a point's text. */
@@ -52,61 +76,56 @@ function Marked({ text, q }: { text: string; q: string }) {
 function NoteHits() {
   const q = norm(state.q), hits = noteHits();
   if (found.off || q.length < MIN_QUERY) return null;
-  if (found.failed && found.q === q && !found.busy) return <p className="small muted hits-note">{t("The notes could not be searched just now. Try again in a moment.")}</p>;
+  if (found.failed && found.q === q && !found.busy) return <p className="sub hits-note">{t("The notes could not be searched just now. Try again in a moment.")}</p>;
   if (!hits.length) return null;
-  return <div className="hits"><h3>{t("Found in the notes")}</h3><ul className="list">{hits.map((h, i) => { const l = lecture(h.lecture)!, c = course(l.course);
-    return <li key={i}><i className="cdot" style={{ background: colorOf(c) }}></i><div className="grow"><a className="snip" data-notr="" href={"#/lecture/" + encodeURIComponent(h.lecture)} onClick={() => { setPendingPoint(h); setPendingPos(h.t != null ? +h.t : 0); }}><Marked text={h.text} q={found.q} /></a>
-      <div className="small muted" data-notr="">{(c ? c.code + ", " : "") + l.title}</div></div>{h.t != null ? <span className="small muted num">{fmt(h.t)}</span> : null}</li>; })}</ul></div>;
+  return <div className="hits"><h3>{t("Found in the notes")}</h3>{hits.map((h, i) => { const l = lecture(h.lecture)!, c = course(l.course);
+    return <a key={i} className="foundline" href={"#/lecture/" + encodeURIComponent(h.lecture)} onClick={() => { setPendingPoint(h); setPendingPos(h.t != null ? +h.t : 0); }}><span className="ts num" data-notr="">{h.t != null ? fmt(h.t) : ""}</span>
+      <span><span className="snip" data-notr=""><Marked text={h.text} q={found.q} /></span><span className="foundtr" data-notr="">{(c ? c.code + " · " : "") + l.title}</span></span></a>; })}</div>;
 }
 
-export const CourseCards = () => <>{S.courses.map(c => <a key={c.id} href={"#/course/" + encodeURIComponent(c.id)}><div className="top" style={{ background: colorOf(c) }}>{c.code}</div><div className="bot"><div className="small" style={css("font-weight:600;color:var(--ink)")} data-notr="">{c.name}</div><div className="small muted" style={css("margin-top:4px")}>{t(plural(S.lectures.filter(l => l.course === c.id).length, "lecture"))}</div></div></a>)}<button className="addcard" onClick={addCourseModal}>{t("Add a course")}</button></>;
-
-/* "Class starting?": one tap to record with the course last used. While a recording runs it says so and goes back to it. */
-function RecordCard() {
-  const lc = store.get("lastCourse"), cid = lc && course(lc) ? lc : S.courses[0] && S.courses[0].id;
-  if (live.active) return <div className="rec-hero on"><div className="grow"><h2>{t("Recording")} <span data-notr="">{live.courseCode}</span></h2><p className="clk num" style={css("font-size:24px;font-weight:800;color:var(--ink)")}>{fmt(live.sec)}</p></div><a className="btn dark" href="#/live">{t("Return to the recording")}</a></div>;
-  return <div className="rec-hero"><div className="grow"><h2>{t("Class starting?")}</h2><p>{t("One tap to record. Add the title later.")}</p>
-    {S.courses.length ? <label className="rec-course small">{t("Course")}<select data-notr="" aria-label={t("Course")} defaultValue={cid || undefined} onChange={e => store.set("lastCourse", e.currentTarget.value)}>{S.courses.map(c => <option key={c.id} value={c.id}>{c.code}</option>)}</select></label> : null}
-    <a className="small" href="#/new">{t("Upload a file, paste a link or record an online class")}</a>
-    <a className="small" data-act="from-slides" href="#/new" onClick={slidesMode} style={css("display:block;margin-top:4px")}>{t("No recording? Make a study pack from the slides")}</a></div>
-    <button className="rec-btn" onClick={() => { quickRecord(); }} aria-label={t("Record this class")}><i></i><span>{t("Record")}</span></button></div>;
+/* An exam date: days to go, what it is, the course and day, the note, and what can be done with it. The lecturer's dates
+   link to the moment they were said; a date added by hand can be removed. */
+function DateRow({ u }: { u: Upcoming }) { const n = daysLeft(u.date);
+  return <li><div className="count"><b className="num" data-notr="">{n}</b><span>{t(n === 1 ? "day" : "days")}</span></div><div className="grow"><div><span className="tag amber">{t(u.kind)}</span> <span className="sub" data-notr="">{[u.course, dayMon(u.date)].filter(Boolean).join(" · ")}</span></div>{u.text ? <div className="small" data-notr="">{u.text}</div> : null}
+    <div className="linkrow">{u.lecture != null && u.t != null ? <a className="ts" href={"#/lecture/" + encodeURIComponent(u.lecture)} onClick={() => setPendingPos(+u.t!)}>{t("Said at " + fmt(u.t))}</a> : null}<button className="ts" data-act="cal" onClick={() => addToCalendar(u)}>{t("Add to calendar")}</button>{u.lecture == null ? <button className="ts quiet" data-act="rmdate" onClick={() => removeDate(u)}>{t("Remove")}</button> : null}</div></div></li>;
 }
+export const upcomingSorted = () => S.upcoming.filter(u => daysLeft(u.date) >= 0).sort((a, b) => +new Date(a.date) - +new Date(b.date));
+export const DatesBlock = ({ list }: { list: Upcoming[] }) => <div className="lined"><h3>{t("Exams and deadlines")}</h3>{list.length ? <ul className="dates">{list.map((u, i) => <DateRow key={u.id || i} u={u} />)}</ul> : <p className="sub">{t("No dates yet. They appear here when a lecturer mentions an exam or a deadline, or when you add one.")}</p>}<button className="text" data-act="adddate" onClick={addDateModal}>{t("＋ Add a date")}</button></div>;
 
-/* The lecture opened last, to carry on from, and the flashcards waiting in Review (S.reviewCount; null when the server
-   does not count them). */
-function Today() {
-  const id = store.get("lastLec"), l = id ? lecture(id) : undefined, rc = S.reviewCount;
-  return <div className="today">{l ? <a className="card tcard" href={"#/lecture/" + encodeURIComponent(l.id)}><span className="small muted">{t("Pick up where you left off")}</span><b data-notr="">{l.title}</b><span className="small muted">{t(meta(l, course(l.course)))}</span></a> : null}
-    <a className={"card tcard" + (rc === 0 ? " dim" : "")} href="#/review" data-act="review"><span className="small muted">{t("Review")}</span><b>{t(rc ? plural(rc, "card") + " to go over" : rc === 0 ? "No cards waiting" : "Go over your flashcards")}</b><span className="small muted">{t(rc === 0 ? "Flashcards from your lectures collect here." : "From all your lectures: the ones you have not marked as known.")}</span></a></div>;
-}
+/* Recording minutes used today and lectures this month, when the backend says. */
+export function UsageNote() { const u = S.usage; if (!u) return null; const l = lecturesLine(u);
+  return <><span className="sub num">{t(u.minutesToday + " of " + u.minutesLimit + " recording minutes used today")}</span>{l ? <> <span className="sub num" style={{ marginLeft: 10 }}>{t(l)}</span></> : null}</>; }
 
 export function Home() {
   /* Text left in the box from earlier in this visit: search the notes again, they may have changed since. */
   useEffect(() => { if (S.lectures.length && norm(state.q).length >= MIN_QUERY) { searchNotes(state.q, true); refresh(); } }, []);
-  const up = S.upcoming.filter(u => daysLeft(u.date) >= 0).sort((a, b) => +new Date(a.date) - +new Date(b.date)), w = S.week, n = up[0]; S._up = up;
-  if (!S.lectures.length) return <Shell active="home"><div className="center" style={css("min-height:60vh;flex-direction:column;gap:28px")}><div style={css("text-align:center;max-width:420px")}><Hal size={84} mood="smile" /><h1 style={css("font-size:30px;margin:16px 0 8px")}>{t("Hi " + S.user!.name + ". Nothing here yet.")}</h1><p className="muted" style={css("margin-bottom:22px")}>{t("Record your next class or upload a recording you already have. Notes, flashcards and a quiz arrive a minute or two after it ends.")}</p><a className="btn primary" href="#/new">{t("Add your first lecture")}</a></div><div style={css("width:100%;max-width:560px")}><RecordCard /><div style={css("margin-top:16px")}><ProfileNudge /></div></div></div></Shell>;
+  const w = S.week, id = store.get("lastLec"), last = id ? lecture(id) : undefined, rc = S.reviewCount;
+  const packCourse = (last && course(last.course)) || S.courses.find(c => S.lectures.some(l => l.course === c.id));
   return <Shell active="home">
-    <div className="page-h"><div className="hello"><Hal size={52} mood="smile" /><div><h1>{t("Hi " + S.user!.name)}</h1><p className="muted" style={css("margin-top:4px")}>{t(n ? `Next up: ${n.kind.toLowerCase()} for ${n.course}, ${daysLeft(n.date) === 0 ? "today" : "in " + plural(daysLeft(n.date), "day")}.` : "No exam dates on the radar.")}</p></div></div>
-      <a className="btn primary desk" href="#/new">{t("New lecture")}</a></div>
-    <ProfileNudge />
-    <div className="top2"><RecordCard /><Today /></div>
-    {w ? <div className="stats">
-      <div className="stat" style={css("background:var(--blue-soft)")}><b className="num">{w.lectures}</b><span>{t("lectures recorded this week")}</span></div>
-      <div className="stat" style={css("background:var(--mint-soft)")}><b className="num">{w.known}</b><span>{t("flashcards you know")}</span></div>
-      <div className="stat" style={css("background:var(--violet-soft)")}><b className="num">{w.quiz + "%"}</b><span>{t("average quiz score")}</span></div></div> : null}
-    <div className="grid2">
-      <div className="card"><div style={css("display:flex;justify-content:space-between;align-items:center;gap:10px;padding:14px 18px 4px;flex-wrap:wrap")}><h2 style={css("font-size:17px")}>{t("Lectures")}</h2>
-        <input className="search" type="search" aria-label={t("Search lectures")} placeholder={t("Search course, title or notes")} defaultValue={state.q} onChange={e => { state.q = e.currentTarget.value; searchNotes(state.q); refresh(); }} /></div>
-        <ul className="list" id="lecList"><LecList /></ul><NoteHits /></div>
-      <div className="card"><div className="radar-h"><h2 className="sec-h">{t("Exam radar")}</h2><button className="ts" data-act="adddate" onClick={addDateModal}>{t("Add a date")}</button></div><ul className="list">
-        {up.length ? up.map((u, i) => <li key={u.id || i}><div className="count"><b className="num">{daysLeft(u.date)}</b><span>{t(daysLeft(u.date) === 1 ? "day" : "days")}</span></div><div className="grow"><div><span className="tag amber">{t(u.kind)}</span>{" "}<span className="small muted">{t(u.course + ", " + dayMon(u.date))}</span></div>{u.text ? <div className="small" style={css("margin-top:3px")} data-notr="">{u.text}</div> : null}
-          {u.lecture != null && u.t != null ? <a className="small" href={"#/lecture/" + encodeURIComponent(u.lecture)} onClick={() => setPendingPos(+u.t!)}>{t("Said at " + fmt(u.t))}</a> : <><span className="small muted">{t("Added by you")}</span><button className="ts" style={css("margin-left:12px")} onClick={() => removeDate(u)}>{t("Remove")}</button></>}<button className="ts" style={css("margin-left:12px")} onClick={() => addToCalendar(i)}>{t("Add to calendar")}</button></div></li>)
-          : <li><span className="muted">{t("No dates yet. They appear here when a lecturer mentions an exam or a deadline, or when you add one.")}</span></li>}
-      </ul></div>
+    <div className="workspacehead"><div><span className="meta" data-notr="">Student workspace</span><h1>{t("My lectures")}</h1></div>
+      <div className="row">{live.active ? <a className="btn light" href="#/live"><i className="recdot"></i>{t("Return to the recording")}</a> : <button className="btn light" data-act="quick" onClick={() => { quickRecord(); }}><i className="recdot"></i>{t("Record now")}</button>}<a className="btn hot" href="#/new">{t("＋ New lecture")}</a></div></div>
+    {S.usage ? <p className="lede"><UsageNote /></p> : null}
+    <div className="twocol">
+      <section className="sectionline"><h2>{t("Recent lectures")}</h2>
+        <label className="field section searchfield" style={{ marginTop: 14 }}><input id="search" type="search" aria-label={t("Search lectures")} placeholder={t("Search lectures, courses or notes")} defaultValue={state.q} onChange={e => { state.q = e.currentTarget.value; searchNotes(state.q); refresh(); }} /></label>
+        <div className="list" id="lecList"><LecList /></div><NoteHits /></section>
+      <aside className="stack">
+        <div className="sheet"><span className="meta" data-notr="">Study desk</span><h2 style={{ margin: "12px 0 0" }}>{t("After class")}</h2>
+          <p>{t(rc ? plural(rc, "card") + " to go over" : rc === 0 ? "No cards waiting" : "Go over your flashcards")}</p>
+          {last ? <p className="sub">{t("Pick up where you left off:")} <a href={"#/lecture/" + encodeURIComponent(last.id)} data-notr=""><b>{last.title}</b></a></p> : null}
+          <div className="row"><a className="text" data-act="review" href="#/review">{t("Open the flashcards →")}</a>{packCourse ? <a className="text" href={"#/pack/" + encodeURIComponent(packCourse.id)}>{t("Exam review pack →")}</a> : null}</div>
+          {w ? <p className="sub num">{loc(plural(w.lectures, "lecture") + " this week · " + plural(w.known, "card") + " known" + (w.quiz == null ? "" : " · quiz average " + w.quiz + "%"), "本週 " + w.lectures + " 堂課 · 已記住 " + w.known + " 張卡" + (w.quiz == null ? "" : " · 測驗平均 " + w.quiz + "%"))}</p> : null}</div>
+        <DatesBlock list={upcomingSorted()} />
+        <div className="lined"><h3>{t("Courses")}</h3>{S.courses.length ? <ul className="courselinks">{S.courses.map(c => <li key={c.id}><a href={"#/course/" + encodeURIComponent(c.id)} data-notr="">{c.code}</a><span className="num">{t(plural(S.lectures.filter(l => l.course === c.id).length, "lecture"))}</span></li>)}</ul> : <p className="sub">{t("No courses yet.")}</p>}<a className="text" href="#/courses">{t("Manage courses")}</a></div>
+        <ProfileNudge />
+      </aside>
     </div>
-    <h2 style={css("font-size:20px;margin-top:32px")}>{t("Your courses")}</h2>
-    <div className="courses"><CourseCards /></div>
   </Shell>;
 }
 
-export const Courses = () => <Shell active="courses"><div className="page-h"><h1>{t("Courses")}</h1></div><div className="courses" style={css("margin-top:0")}><CourseCards /></div></Shell>;
+export const Courses = () => <Shell active="courses">
+  <div className="workspacehead"><div><span className="meta" data-notr="">Course list</span><h1>{t("Courses")}</h1></div><button className="btn hot" data-act="addcourse" onClick={addCourseModal}>{t("＋ Add a course")}</button></div>
+  <section className="sectionline"><div className="list courses">{S.courses.length ? S.courses.map(c => { const n = S.lectures.filter(l => l.course === c.id).length;
+    return <a key={c.id} className="item" href={"#/course/" + encodeURIComponent(c.id)}><span className={"lessonindex " + tint(c)} aria-hidden="true" data-notr="">{String(n).padStart(2, "0")}</span><div className="lessondata"><b data-notr="">{c.code}</b><span>{c.name ? <span data-notr="">{c.name + " · "}</span> : null}{t(plural(n, "lecture"))}</span></div><span className="rowarrow" aria-hidden="true">↗</span></a>; })
+    : <div className="empty"><p>{t("No courses yet. Add the first one, then record or upload a lecture into it.")}</p></div>}</div></section>
+</Shell>;

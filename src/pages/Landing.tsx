@@ -1,72 +1,62 @@
-/* ---------- landing ---------- */
-import type { ReactNode } from "react";
-import { S, exHref, nf } from "../state/app";
+/* ---------- landing ----------
+   The Studio design of 2026-11-25 (landing() in its 40-ui-a.js): the hero with the drawing, a sample of one slide and
+   what was said about it (notes, a flashcard, a quiz question, tried in place), the ways to get a class in, and the
+   first questions. The headline stays in English in every interface language, as in the design. The drawing is a file of
+   its own (public/hero.webp), not written into the page. Prices are not on this page: the pricing model is not settled. */
+import { useState } from "react";
+import { exHref, nf } from "../state/app";
 import { t } from "../i18n";
-import { Logo, Hal } from "../ui/icons";
-import { LangBtn } from "../ui/Shell";
-import { Footer } from "./Doc";
-import { css } from "../ui/css";
+import { PubShell } from "../ui/Shell";
 
-const StickyNote = ({ c, rot, d, pos, ts, children }: { c: string; rot: number; d: number; pos: string; ts: string; children: ReactNode }) =>
-  <div className="sticky-w" style={css(`--c:${c};--rot:${rot}deg;--d:${d}s;${pos}`)}><div className="sticky"><b className="num">{ts}</b>{children}</div></div>;
-
-/* A sentence with an emphasised part, translated as a whole. "*" marks the emphasis in both languages. */
-const Emph = ({ s }: { s: string }) => <>{t(s).split("*").map((p, i) => i % 2 ? <i key={i}>{p}</i> : p)}</>;
+type Mode = "note" | "card" | "quiz";
+function QuizSample() {
+  const [pick, setPick] = useState<boolean | null>(null);
+  return <><span className="samplestamp">{t("Quick quiz · choose one")}</span><h3>{t("Comparing university with going straight to work, what belongs in the opportunity cost of university?")}</h3>
+    <div className="sampleanswers"><button type="button" aria-pressed={pick === false} onClick={() => setPick(false)}>{t("Tuition only")}</button><button type="button" aria-pressed={pick === true} onClick={() => setPick(true)}>{t("Tuition and the salary given up")}</button></div>
+    <p id="choice-feedback" role="status">{pick === null ? "" : t(pick ? "Correct. The salary never left your account, but it is still a cost of this choice." : "One thing is missing. Think about what you would have earned by working.")}</p></>;
+}
+function Sample() {
+  const [mode, setMode] = useState<Mode>("note");
+  const b = (m: Mode, label: string) => <button type="button" aria-pressed={mode === m} onClick={() => setMode(m)}>{t(label)}</button>;
+  return <div><div className="samplemodes" role="group" aria-label={t("Sample views")}>{b("note", "Lecture notes")}{b("card", "Flashcard")}{b("quiz", "Quiz")}</div>
+    <div id="sample-content" className="samplecontent" aria-live="polite">
+      {mode === "card" ? <><span className="samplestamp">{t("Review card · Opportunity cost")}</span><h3>{t("What kind of cost is the salary you give up to study?")}</h3><details><summary>{t("Show the answer")}</summary><p>{t("An implicit cost. No money leaves your account, but the income you gave up is still part of the opportunity cost of university.")}</p></details></>
+        : mode === "quiz" ? <QuizSample />
+        : <><span className="samplestamp"><span data-notr="">{"06:48　"}</span>{t("The lecturer's example")}</span><blockquote lang="en" data-notr="">“A year at university costs the tuition plus the salary you didn’t earn.”</blockquote><p>{t("A year of university costs more than the fees. It also costs the pay you gave up that year.")}</p></>}
+    </div></div>;
+}
 
 export function Landing() {
-  return <div className="pub">
-    <div className="dots">
-      <nav className="pub-nav"><Logo href="#/" /><span className="sp"></span>
-        <LangBtn />{exHref() ? <a className="l" href={exHref()}>{t("Example notes")}</a> : null}<a className="l" href="#/help">{t("Help")}</a><a className="l" href={S.token ? "#/home" : "#/signin"}>{t(S.token ? "My lectures" : "Sign in")}</a>
-        <a className="btn primary sm" href="#/new">{t("Record a lecture")}</a></nav>
-      <div className="wrap"><section className="hero">
-        <div>
-          <h1>{t("The slides are half the lecture. Halfold catches the other half.")}</h1>
-          <p className="lead">{t("Record your class and get notes that sit next to each slide: what the lecturer explained, the examples that were never written down, and every exam date they mentioned.")}</p>
-          <div className="cta"><a className="btn primary" href="#/new">{t("Record a lecture")}</a>{exHref() ? <a className="btn" href={exHref()}>{t("Open example notes")}</a> : null}</div>
-          <div className="niche"><Hal size={22} mood="smile" /><span>{t("Works in the browser on a laptop or a phone. Nothing to install.")}</span></div>
-          <p className="small" style={css("margin-top:16px")}><a data-act="land-slides" href="#/new" onClick={() => { nf.mode = "slides"; nf.err = ""; }}>{t("No recording yet? Make a study pack from your slides")}</a></p>
-        </div>
-        <div className="stage" aria-label={t("A lecture slide with notes attached")}>
-          <div className="rec"><i></i><span className="num">{t("Recording 12:48")}</span></div>
-          <div className="slide"><h4>{t("Opportunity cost")}</h4><ul><li>{t("Definition")}</li><li>{t("Explicit and implicit costs")}</li><li>{t("Sunk costs")}</li></ul><span className="pg">{t("Slide 4 of 27")}</span></div>
-          <StickyNote c="#FFD93B" rot={4} d={.25} pos="right:0;top:36px" ts="6:48"><Emph s="A year here costs the tuition *plus* the salary you did not earn." /></StickyNote>
-          <StickyNote c="#FFB5A8" rot={-5} d={.5} pos="left:0;top:250px" ts="0:18">{t("Midterm Thu 26 Nov. Chapters 1 to 4. One A4 page allowed.")}</StickyNote>
-          <StickyNote c="#A6EBD1" rot={3} d={.75} pos="right:4%;top:290px" ts="14:20">{t("Concert ticket example: the $400 is gone either way.")}</StickyNote>
-        </div>
-      </section></div></div>
-    <section className="said"><div className="wrap">
-      <h2>{t("Lecturers say the important things out loud.")}</h2>
-      <p>{t("None of this is written on the slides. Halfold listens for it and pins it to your notes.")}</p>
-      <div className="cloud">
-        <span className="bub flag">{t("“This will be on the midterm.”")}</span><span className="bub">{t("“You can read this slide yourselves.”")}</span>
-        <span className="bub flag">{t("“The deadline has moved to Monday.”")}</span><span className="bub">{t("“As I said last week…”")}</span>
-        <span className="bub flag">{t("“This is where people lose marks.”")}</span><span className="bub">{t("“Any questions? No? Okay.”")}</span>
-        <span className="bub flag">{t("“Let me give you an example that is not in the notes.”")}</span><span className="bub">{t("“We are running out of time, so…”")}</span>
-      </div>
+  const ex = exHref(), slides = () => { nf.mode = "slides"; nf.err = ""; };
+  const sample = ex ? <a href={ex}>{t("Read a sample lecture →")}</a> : null;
+  return <PubShell jump>
+    <section className="hero"><div className="wrap"><div>
+      <h1 lang="en" data-notr="">Catch what<br />the slides <em>miss.</em></h1>
+      <p className="lead">{t("Record a university lecture and Halfold puts the examples the lecturer said, and the slides never wrote down, back beside the right slide. After class, tap a timestamp to check the exact words, or flip a few flashcards to see how much stuck.")}</p>
+      <div className="row"><a className="btn" data-act="start" href="#/new">{t("Start a class ↗")}</a>{sample}</div>
+      <p className="audiences">{t("English · Mandarin · Cantonese · classes that mix them")}</p></div>
+      {ex ? <a className="artframe" href={ex} aria-label={t("Open the ECON 1001 sample lecture")}><img width="1220" height="813" alt="" src="hero.webp" /><span className="artlabel" data-notr="">{"ECON 1001　/　WEEK 09"}</span></a>
+        : <div className="artframe"><img width="1220" height="813" alt="" src="hero.webp" /><span className="artlabel" data-notr="">{"ECON 1001　/　WEEK 09"}</span></div>}
     </div></section>
-    <section className="sect"><div className="wrap">
-      <h2>{t("Everything you need between the lecture and the exam.")}</h2>
-      <div className="bento">
-        <div className="bx b1"><h3>{t("Notes that stick to the slides")}</h3><p>{t("Add the slide deck and every point is filed under the slide it explains. Anything said but not written is marked, so the other half is easy to find.")}</p>
-          <div className="art" style={css("display:flex;gap:10px;flex-wrap:wrap")}><span className="mini">{t("Slide 4. Opportunity cost is the best alternative you gave up.")}</span><span className="mini" style={css("background:var(--yellow)")}>{t("Not on the slide. Includes the salary you did not earn.")}</span></div></div>
-        <div className="bx b2"><h3>{t("Every point has a source")}</h3><p>{t("Tap a timestamp to read the lecturer's exact words, or play the recording from that moment.")}</p><div className="art"><span className="mini num" style={css("color:var(--blue);font-weight:700")}>{t("27:32 in the transcript")}</span></div></div>
-        <div className="bx b3"><h3>{t("Exam radar")}</h3><p>{t("Midterms, deadlines and exam hints are flagged in class and counted down on your home page.")}</p><div className="art"><span className="mini"><b>{t("15 days")}</b>{t(" to the ECON 1001 midterm")}</span></div></div>
-        <div className="bx b4"><h3>{t("Catch me up")}</h3><p>{t("Zoned out? One tap summarises the last five minutes while class is still going.")}</p><div className="art"><Hal size={44} mood="wow" color="#A6EBD1" /></div></div>
-        <div className="bx b5"><h3>{t("Flashcards and a quiz")}</h3><p>{t("Written from your lecture, not a generic textbook. Wrong answers link back to the moment it was taught.")}</p><div className="art"><span className="mini">{t("Card 3 of 6")}</span></div></div>
-        <div className="bx b6"><div className="grow"><h3>{t("One link for the whole class")}</h3><p style={css("margin-top:8px")}>{t("Drop the notes in the course group chat. Classmates read them without an account, and the next person records the next lecture.")}</p></div>
-          <div className="chat"><div className="m">{t("did anyone get what she said about the midterm")}</div><div className="m me">{t("halfold link to ECON 1001 week 9")}</div><div className="m">{t("you are a legend")}</div></div></div>
-      </div>
+    <section className="lessonlab" aria-labelledby="preview-heading"><div className="wrap">
+      <div className="sectionhead"><div><p className="caption" data-notr="">{"ECON 1001　/　WEEK 09"}</p><h2 id="preview-heading">{t("One slide. What else was said in class?")}</h2></div>{ex ? <a href={ex} className="text">{t("Read the full notes ↗")}</a> : null}</div>
+      <div className="lessonspread">
+        <article className="minislide"><p className="caption"><span>{t("Lecture slide")}</span> <span data-notr="">04 / 27</span></p><h3 lang="en" data-notr="">Opportunity cost</h3><ul lang="en" data-notr=""><li>Definition</li><li>Explicit and implicit costs</li><li>Sunk costs</li></ul></article>
+        <Sample />
+      </div></div></section>
+    <section className="usecases" id="class-inputs" aria-labelledby="inputs-heading"><div className="wrap inputspread">
+      <div><h2 id="inputs-heading">{t("This class:")}<br /> {t("what do you have?")}</h2><p>{t("In the room, in an online class, or with material you only got afterwards. Start from whatever is in your hands.")}</p></div>
+      <dl><div><dt>{t("The class is happening now")}</dt><dd>{t("Record with the microphone in the room. For an online class, a computer can record the sound of the browser tab.")}</dd></div>
+        <div><dt>{t("You already have a recording or a replay")}</dt><dd>{t("Upload audio or video, or paste a public replay link. If you have the slide PDF, add it too.")}</dd></div>
+        <div><dt>{t("You only have the lecturer's slides")}</dt><dd>{t("Key points, flashcards and a quiz from the PDF. A slide pack does not use recording time.")} <a className="text" data-act="land-slides" href="#/new" onClick={slides}>{t("Start from the slides →")}</a></dd></div></dl>
     </div></section>
-    <section className="sect" style={css("padding-top:0")}><div className="wrap">
-      <h2>{t("Three ways to get a lecture in")}</h2>
-      <div className="ways">
-        <div className="card"><svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><rect x="7" y="8" width="26" height="18" rx="3" fill="#E9EEFF" stroke="#16233B" strokeWidth="2" /><path d="M3 31h34" stroke="#16233B" strokeWidth="2.5" strokeLinecap="round" /></svg><h3 style={css("font-size:19px")}>{t("Record on your laptop")}</h3><p className="muted" style={css("margin-top:6px")}>{t("Open Halfold in a tab and keep working. Recording continues in the background.")}</p></div>
-        <div className="card"><svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><rect x="12" y="4" width="16" height="32" rx="4" fill="#FFE6E1" stroke="#16233B" strokeWidth="2" /><circle cx="20" cy="30" r="1.6" fill="#16233B" /></svg><h3 style={css("font-size:19px")}>{t("Record on your phone")}</h3><p className="muted" style={css("margin-top:6px")}>{t("Face up on the desk, with this page open and the screen on.")}</p></div>
-        <div className="card"><svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><path d="M8 26v6h24v-6" fill="none" stroke="#16233B" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" /><path d="M20 26V8m-7 7 7-7 7 7" fill="none" stroke="#16233B" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" /></svg><h3 style={css("font-size:19px")}>{t("Upload a recording")}</h3><p className="muted" style={css("margin-top:6px")}>{t("Already have the audio or the lecture video? Upload it and get the same notes.")}</p></div>
-      </div>
-    </div></section>
-    <section className="end"><div className="wrap"><Hal size={64} mood="smile" color="#fff" /><h2>{t("Your next lecture is the best one to start with.")}</h2><a className="btn dark" href="#/new">{t("Record a lecture")}</a></div></section>
-    <Footer />
-  </div>;
+    <section className="frequent" aria-labelledby="faq-heading"><div className="wrap inputspread">
+      <div><h2 id="faq-heading">{t("First time here?")}<br /> {t("You may be wondering")}</h2></div><div>
+        <details open><summary>{t("My lecturer mixes English with Cantonese. Does it work?")}</summary><p>{t("Choose the language of the class: English, Mandarin, Cantonese, or English mixed with either. When you read notes in English, you can turn on explanations in Simplified or Traditional Chinese.")}</p></details>
+        <details><summary>{t("Can classmates who open my link hear the recording?")}</summary><p>{t("Classmates can read the notes and the transcript, flip the flashcards and take the quiz without signing in. The link never shares the recording. Before class, get permission to record if your course requires it.")}</p></details>
+        <details><summary>{t("Can I change the notes Halfold writes?")}</summary><p>{t("Yes, they are yours. Turn on Edit notes to correct a note, delete it, or add your own. Each note keeps its timestamp, so you can always go back to the lecturer's own words.")}</p></details>
+        <details><summary>{t("The lecturer already hands out notes. Why record?")}</summary><p>{t("Then start there: a study pack from the slide deck does not use your recording time. Recording adds what was said out loud and never written down: the worked examples, the hints about the exam, the date that moved.")}</p></details>
+      </div></div></section>
+    <section className="endline"><div className="wrap"><h2>{t("Start with your next class.")}</h2><div className="row"><a className="btn" href="#/new">{t("Start a class ↗")}</a>{sample}</div></div></section>
+  </PubShell>;
 }

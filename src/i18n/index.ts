@@ -11,6 +11,7 @@
 import { store } from "../lib/store";
 import { bumpAll } from "../lib/bus";
 import { SERVER, ZH, ZHR } from "./zh";
+import { ZHN } from "./zhNew";
 import { t2s } from "./t2s";
 export { t2s };
 
@@ -24,8 +25,11 @@ function firstLang(): UiLang { const s = store.get("lang"); if (s === "zh") retu
 export let LANG: UiLang = firstLang();
 export const isZh = () => LANG !== "en";
 
-export function trs(s: string): string { if (LANG === "en" || !s) return s; const k = s.replace(/\s+/g, " ").trim(); if (!k) return s; let o: string | null | undefined = ZH[k];
-  if (o == null) o = rule(k); else if (LANG === "zh-Hans") o = t2s(o);
+/* The Studio design's own wording (ZHN in zhNew.ts, Simplified and Traditional written out) is looked up first, then the
+   older table (Traditional, converted for Simplified), then the rules. */
+export function trs(s: string): string { if (LANG === "en" || !s) return s; const k = s.replace(/\s+/g, " ").trim(); if (!k) return s;
+  const n = Object.prototype.hasOwnProperty.call(ZHN, k) ? ZHN[k] : null; let o: string | null | undefined = n ? n[LANG === "zh-Hans" ? 0 : 1] : ZH[k];
+  if (o == null) o = rule(k); else if (LANG === "zh-Hans" && !n) o = t2s(o);
   return o == null ? s : s.match(/^\s*/)![0] + o + s.match(/\s*$/)![0]; }
 /* A rule sentence (ZHR). In Simplified only the sentence's own words are converted, never what it carries from the backend
    ("Hi " + a name, a course code, a meta line): every non-ASCII character of the matched text is swapped for a private-use
@@ -41,6 +45,10 @@ function rule(k: string): string | null {
 /* A sentence from the backend (a failed lecture's reason): in the interface language when it is one of our server's own
    (SERVER in zh.ts), anything else exactly as it was sent. */
 export const serverText = (s: string) => Object.prototype.hasOwnProperty.call(SERVER, s) ? trs(s) : s;
+
+/* A sentence with numbers or dates in it, written out in both languages where it is used (the Studio design's loc()).
+   zh is Traditional; Simplified is converted. Only for the interface's own words: nothing from the backend goes in. */
+export const loc = (en: string, zh: string) => LANG === "en" ? en : LANG === "zh-Hans" ? t2s(zh) : zh;
 
 /* The interface text of one text node or attribute, in the current language. */
 export const t = (s: string) => trs(s);

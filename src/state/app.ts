@@ -14,7 +14,6 @@ export interface Store {
   reviewCount: number | null;   // flashcards not marked as known, from GET /home; null when the server does not say
   /* The school the email address points to, from GET /home, to fill in the profile form (pages/Profile.tsx). The profile itself is user.profile. */
   schoolGuess: SchoolGuess | null;
-  _up?: Upcoming[];
 }
 
 export const S: Store = { token: null, user: null, courses: [], lectures: [], upcoming: [], week: null, settings: { classLanguage: "en", zhDefault: true }, usage: null, today: null, detail: {}, shared: {}, pack: {}, plans: null, orphan: null, homeLoaded: false, error: null, next: null, reviewCount: null, schoolGuess: null };
@@ -41,6 +40,7 @@ export type Tab = "notes" | "slides" | "transcript" | "cards" | "quiz" | "ask";
 export interface AskState { q: string; busy?: boolean; res?: AskReply; err?: string }
 export const state = { tab: "notes" as Tab, onlyOff: false, zh: false, pos: 0, hit: null as number | null, fc: 0, flip: false, known: new Set<number>(), qi: 0, picked: null as number | null, score: 0, done: false, q: "", tq: "", edit: false, order: null as number[] | null, wrong: [] as number[],
   found: null as Point | null, goFound: false, ask: null as AskState | null,
+  allLec: false,   // the home page lists every lecture, not only the latest eight ("Show all lectures"): this visit only
   closed: new Set<number>() };   // topics folded on the notes tab: this page visit only   // found: the point a search result opened, shown marked; goFound: scroll to it once
 
 /* The Review page (#/review): the cards to go through, the one on screen, how many were marked as known on this pass.
