@@ -57,7 +57,7 @@ export function createApp(deps: Deps) {
 }
 
 const TYPES: Record<string, string> = { ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".html": "text/html; charset=utf-8",
-  ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".json": "application/json", ".woff2": "font/woff2" };
+  ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp", ".ico": "image/x-icon", ".json": "application/json", ".woff2": "font/woff2" };
 
 function serveWeb(app: Hono, webDir: string, config: ReturnType<typeof webConfig>) {
   const root = path.resolve(webDir);

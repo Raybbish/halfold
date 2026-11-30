@@ -1,5 +1,5 @@
-// A review pack is made in the background (batch 2, test of 2026-11-18: a locked dialog for minutes): the pack page says
-// it is being made and checks by itself; another page gets a notice with a link when it is ready; a reload picks the check
+// A review pack is made in the background (batch 2, test of 2026-11-18: a locked dialog for minutes): the pack page
+// ("Exam review pack", [data-act=makepack]) says it is being made (.card.wait) and checks by itself; another page gets a notice with a link when it is ready; a reload picks the check
 // up again; a pack the server could not make (502) says so; Chinese. Real-backend mode (fake API by request interception).
 const { chromium, ORIGIN, serve, setConfig } = require('./harness');
 const results = [];
@@ -33,27 +33,28 @@ const PACK = { status: 'ready', hints: [{ t: 18, kind: 'Midterm', text: 'Midterm
       return j({ message: 'Not found' }, 404);
     });
     const page = await ctx.newPage(); page.on('pageerror', e => errs.push(e.message));
-    await page.goto(ORIGIN + '/#/signin'); await page.fill('input[name=code]', 'abc'); await page.click('form.auth button'); await page.waitForSelector('.shell');
+    await page.goto(ORIGIN + '/#/signin'); await page.fill('input[name=code]', 'abc'); await page.click('form.auth button'); await page.waitForSelector('.nav a[href="#/review"]');
     try { await fn(page); } finally { await ctx.close(); }
   }
-  const make = async page => { await page.goto(ORIGIN + '/#/pack/c1'); await page.waitForSelector('.main .card button.btn.primary'); await page.click('.main .card button.btn.primary'); await page.waitForSelector('.main .card.wait'); };
-  const card = page => page.locator('.main .card.wait').innerText().then(x => x.replace(/\s+/g, ' ')).catch(() => '');
+  const make = async page => { await page.goto(ORIGIN + '/#/pack/c1'); await page.waitForSelector('#main [data-act=makepack]'); await page.click('#main [data-act=makepack]'); await page.waitForSelector('#main .card.wait'); };
+  const card = page => page.locator('#main .card.wait').innerText().then(x => x.replace(/\s+/g, ' ')).catch(() => '');
 
   { const be = { log: [], slow: 12 }; await open(be, async page => {
     await make(page);
-    const c = { text: await card(page), modal: await page.locator('#overlay .modal').count(), bar: await page.locator('.main .card.wait [role=progressbar]').count(), again: await page.locator('.main button:text-is("Check again")').count() };
-    check('Make review pack: no locked window; the page says the pack is being made, with a bar, and checks by itself', c.modal === 0 && c.text.includes('Hal is building your review pack') && c.text.includes('You do not have to wait here') && c.bar === 1 && c.again === 0, c);
-    await page.goto(ORIGIN + '/#/home'); await page.waitForSelector('.shell');
+    const c = { text: await card(page), modal: await page.locator('#overlay .modal').count(), bar: await page.locator('#main .card.wait [role=progressbar]').count(), again: await page.locator('#main button:text-is("Check again")').count() };
+    check('Make review pack: no locked window; the page says the pack is being made, with a bar, and checks by itself', c.modal === 0 && c.text.includes('Halfold is building your review pack') && c.text.includes('You do not have to wait here') && c.bar === 1 && c.again === 0, c);
+    await page.goto(ORIGIN + '/#/home'); await page.waitForSelector('.nav a[href="#/review"]');
     await page.waitForSelector('a.toast:has-text("Your review pack is ready.")', { timeout: 15000 }).catch(() => {});
     const href = await page.locator('a.toast:has-text("Your review pack is ready.")').getAttribute('href').catch(() => null);
     check('on another page, a notice with a link says when the pack is ready', href === '#/pack/c1', href);
     await page.click('a.toast:has-text("Your review pack is ready.")'); await page.waitForSelector('.pk');
-    check('the link opens the pack, ready, without asking again', (await page.locator('.pk').innerText()).includes('Opportunity cost') && be.log.filter(x => x === 'POST /courses/c1/review-pack').length === 1);
+    const tabs = await page.$$eval('.tabs [data-act^="pk-"]', bs => bs.map(b => b.dataset.act));
+    check('the link opens the pack, ready (its three tabs, the outline first), without asking again', (await page.locator('.pk').innerText()).includes('Opportunity cost') && tabs.join() === 'pk-sheet,pk-hints,pk-exam' && be.log.filter(x => x === 'POST /courses/c1/review-pack').length === 1, tabs);
   }); }
 
   { const be = { log: [], slow: 15 }; await open(be, async page => {
-    await make(page); await page.reload(); await page.waitForSelector('.main .card.wait');
-    const again = await page.locator('.main button:text-is("Check again")').count();
+    await make(page); await page.reload(); await page.waitForSelector('#main .card.wait');
+    const again = await page.locator('#main button:text-is("Check again")').count();
     await page.waitForSelector('.pk', { timeout: 15000 }).catch(() => {});
     check('a reload while the pack is made shows it being made and keeps checking until it is there', again === 0 && (await page.locator('.pk').count()) === 1, again);
   }); }
@@ -62,14 +63,14 @@ const PACK = { status: 'ready', hints: [{ t: 18, kind: 'Midterm', text: 'Midterm
     await make(page);
     await page.waitForSelector('.toast.bad', { timeout: 10000 }).catch(() => {});
     const t = await page.locator('.toast.bad').last().innerText().catch(() => ''); await page.waitForTimeout(300);
-    check('a pack the server could not make (502): its message, and the page offers to make it again', t === 'Halfold could not make the review pack just now. Try again in a moment.' && (await page.locator('.main button:text-is("Make review pack")').count()) === 1, t);
+    check('a pack the server could not make (502): its message, and the page offers to make it again', t === 'Halfold could not make the review pack just now. Try again in a moment.' && (await page.locator('#main [data-act=makepack]:text-is("Make review pack")').count()) === 1, t);
   }); }
 
   { const be = { log: [], slow: 1000 }; await open(be, async page => {
     await page.evaluate(() => window.__sidenote.setLang('zh-Hant'));
     await make(page);
     const c = await card(page);
-    check('in Chinese', c.includes('Hal 正在製作你的溫習包') && c.includes('不用在這裡等。這個頁面會自動更新，溫習包整理好時 Halfold 會通知你。'), c);
+    check('in Chinese', c.includes('Halfold 正在製作你的溫習包') && c.includes('不用在這裡等。這個頁面會自動更新，溫習包整理好時 Halfold 會通知你。'), c);
   }); }
 
   check('no page errors', errs.length === 0, errs);

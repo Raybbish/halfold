@@ -27,7 +27,7 @@ export async function route() {
   if (changed) { plStop(); window.scrollTo(0, 0); if (a === "lecture" || a === "s") Object.assign(state, { tab: "notes", hit: null, pos: pendingPos || 0, fc: 0, flip: false, known: new Set(), qi: 0, picked: null, score: 0, done: false, onlyOff: false, zh: !!S.settings.zhDefault, tq: "", edit: false, order: null, wrong: [], found: null, goFound: false, ask: null, closed: new Set() }); setPendingPos(0); }
   const hit = changed && a === "lecture" && pendingPoint && pendingPoint.lecture === b ? pendingPoint : null; setPendingPoint(null);
   const needHome = !PUBLIC.includes(a) && !S.homeLoaded, needLec = a === "lecture" && !(b in S.detail), needSh = a === "s" && !S.shared[b], needPack = a === "pack" && !S.pack[b], needPlans = a === "settings" && !S.plans, needRev = a === "review" && (changed || rv.fresh);
-  /* While loading: the app's shell with a skeleton, or Hal in the middle of an empty page. */
+  /* While loading: the app's frame with a skeleton, or an empty public frame with one. */
   if (needHome || needLec || needSh || needPack || needPlans || needRev) { view.loader = S.homeLoaded && !PUBLIC.includes(a) ? "shell" : "center"; bump(); }
   try {
     /* reviewCount comes with it when the server counts the cards; a count made by the Review page stays when it does not. */
@@ -46,5 +46,10 @@ export async function route() {
     if (hit && S.detail[b]) { state.found = findPoint(S.detail[b]!, hit); state.goFound = !!state.found; }
   } catch (e) { S.error = (e as Error).message || String(e); }
   if (a === "home" && !S.error && needsWelcome() && seq === routeSeq) { location.hash = "#/welcome"; return; }   // first visit to the home page: ask who they are, once
-  if (seq === routeSeq) { view.loader = null; bump(); }
+  if (seq === routeSeq) { view.loader = null; bump();
+    /* After moving to another page, the focus goes to the page itself (#main), for screen readers and the keyboard; not on
+       the first page drawn after opening Halfold. */
+    if (changed && drawn) { const m = document.getElementById("main"); if (m) m.focus({ preventScroll: true }); }
+    drawn = true; }
 }
+let drawn = false;

@@ -17,9 +17,7 @@ import { S, session } from "../state/app";
 import { act, toast } from "../state/overlay";
 import { LANG, t } from "../i18n";
 import { live } from "../features/recording/recorder";
-import { Logo, Hal } from "../ui/icons";
-import { LangBtn } from "../ui/Shell";
-import { css } from "../ui/css";
+import { PubShell } from "../ui/Shell";
 
 export const YEARS: [YearOfStudy, string][] = [["y1", "Year 1"], ["y2", "Year 2"], ["y3", "Year 3"], ["y4", "Year 4 or above"], ["tpg", "Taught master's"], ["rpg", "Research postgraduate"], ["other", "Other"]];
 export const ORIGINS: ["" | Origin, string][] = [["", "Prefer not to say"], ["hk", "Hong Kong"], ["cn", "Mainland China"], ["tw", "Taiwan"], ["mo", "Macau"], ["other", "Somewhere else"]];
@@ -55,7 +53,7 @@ function ProfileFields() {
     <label className="field"><span>{t("University")}</span><input name="school" list="schools" maxLength={80} autoComplete="organization" placeholder="HKUST" data-notr="" defaultValue={school()} onInput={e => { draft.school = e.currentTarget.value; }} />
       <datalist id="schools">{schools.map(s => <option key={s} value={s} />)}</datalist></label>
     <label className="field"><span>{t("What you study")}</span><input name="major" maxLength={80} placeholder={t("Economics and Finance")} defaultValue={draft.major} onInput={e => { draft.major = e.currentTarget.value; }} /></label>
-    <div style={css("display:grid;grid-template-columns:1fr 1fr;gap:12px")}>
+    <div className="two">
       <label className="field"><span>{t("Year")}</span><select name="year" defaultValue={draft.year} onChange={e => { draft.year = e.currentTarget.value; }}>
         <option value="" data-notr=""></option>{YEARS.map(([v, n]) => <option key={v} value={v}>{t(n)}</option>)}</select></label>
       <label className="field"><span>{t("Graduating in")}</span><select name="grad" data-notr="" defaultValue={draft.grad} onChange={e => { draft.grad = e.currentTarget.value; }}>
@@ -64,23 +62,23 @@ function ProfileFields() {
     <label className="field"><span>{t("Where you studied before university (optional)")}</span><select name="origin" defaultValue={draft.origin} onChange={e => { draft.origin = e.currentTarget.value; }}>
       {ORIGINS.map(([v, n]) => <option key={v} value={v}>{t(n)}</option>)}</select></label>
     <div className="consent">
-      <label><input type="checkbox" name="mk" defaultChecked={draft.mk} onChange={e => { draft.mk = e.currentTarget.checked; }} /><span>{t(CONSENT_MARKETING)}</span></label>
-      <label><input type="checkbox" name="sv" defaultChecked={draft.sv} onChange={e => { draft.sv = e.currentTarget.checked; }} /><span>{t(CONSENT_SURVEY)}</span></label>
-      <p className="small muted">{t("Both are off unless you tick them, and you can change them in Settings at any time.")}</p>
+      <label className="check"><input type="checkbox" name="mk" defaultChecked={draft.mk} onChange={e => { draft.mk = e.currentTarget.checked; }} /><span>{t(CONSENT_MARKETING)}</span></label>
+      <label className="check"><input type="checkbox" name="sv" defaultChecked={draft.sv} onChange={e => { draft.sv = e.currentTarget.checked; }} /><span>{t(CONSENT_SURVEY)}</span></label>
+      <p className="sub">{t("Both are off unless you tick them, and you can change them in Settings at any time.")}</p>
     </div>
   </>;
 }
 
+/* Laid out as in the Studio design of 2026-11-25 (welcomePage() in its 74-billing.js), without its promo code field.
+   "Skip to my lectures" in the top bar skips the step too, or the home page would bring the student straight back here. */
 export function Welcome() {
   fresh();
-  return <div className="pub dots" style={css("min-height:100vh")}><nav className="pub-nav"><Logo href="#/home" /><span className="sp"></span><LangBtn /></nav>
-    <div className="center"><form className="auth welcome" style={css("max-width:520px")} onSubmit={e => { e.preventDefault(); saveProfile(true); }}>
-      <div style={css("display:flex;gap:12px;align-items:center;margin-bottom:6px")}><Hal size={44} mood="smile" /><h1 style={css("font-size:26px")}>{t("One more step")}</h1></div>
-      <p className="muted" style={css("margin-bottom:18px")}>{t("This puts you with classmates on the same courses, so the notes they share are easy to find.")}</p>
+  return <PubShell minimal back="#/home" backLabel="Skip to my lectures" onBack={skipProfile}><div className="wrap page"><div className="narrow tight"><span className="meta" data-notr="">Your profile</span><h1>{t("Where do you study?")}</h1>
+    <p className="sub">{t("This puts you with classmates on the same courses, so the notes they share are easy to find. You can skip it and fill it in later in Settings.")}</p>
+    <form className="form section welcome" onSubmit={e => { e.preventDefault(); saveProfile(true); }}>
       <ProfileFields />
-      <button className="btn primary" style={css("width:100%")}>{t("Save and continue")}</button>
-      <p className="small muted" style={css("margin-top:12px;text-align:center")}><button type="button" className="ts skip" style={css("font-size:inherit")} onClick={skipProfile}>{t("Skip for now")}</button></p>
-    </form></div></div>;
+      <div className="row"><button className="btn" data-act="save-profile">{t("Save and continue")}</button><button type="button" className="ts quiet skip-profile" data-act="skip-profile" onClick={skipProfile}>{t("Skip for now")}</button></div>
+    </form></div></div></PubShell>;
 }
 
 function saveProfile(first: boolean) { act(async () => {
@@ -91,18 +89,17 @@ function saveProfile(first: boolean) { act(async () => {
 /* Kept in this browser at once (as in the draft), and on the server for other devices; a failed request does not stop the student. */
 function skipProfile() { store.set("welcomed", "1"); api.profileLater().catch(() => {}); location.hash = "#/home"; }
 
-/* On the home page, for someone who skipped the step: one quiet line, not a wall. */
+/* On the home page, for someone who skipped the step: one quiet block, not a wall. */
 export function ProfileNudge() {
   if (!skipped()) return null;
-  return <a className="card nudge" href="#/welcome"><Hal size={30} mood="smile" /><span className="grow"><b>{t("Tell Halfold your university and year")}</b><span className="small muted">{t("It puts you with classmates on the same courses.")}</span></span><span className="ts">{t("Fill it in")}</span></a>;
+  return <div className="lined nudge"><h3>{t("Your university and year")}</h3><p className="sub">{t("It puts you with classmates on the same courses.")}</p><a className="text" data-act="nudge" href="#/welcome">{t("Fill it in →")}</a></div>;
 }
 
 /* Settings: the same form. A server that does not know about profiles sends none, and the card is not shown. */
 export function AboutCard() {
   if (!S.user || S.user.profile === undefined) return null;
   fresh();
-  return <form className="card about-card" style={css("padding:22px;max-width:640px;margin-bottom:18px")} onSubmit={e => { e.preventDefault(); saveProfile(false); }}>
-    <h2 style={css("font-size:18px;margin-bottom:14px")}>{t("About you")}</h2>
+  return <section className="lined about-card"><h2>{t("About you")}</h2><form className="form" style={{ marginTop: 16 }} onSubmit={e => { e.preventDefault(); saveProfile(false); }}>
     <ProfileFields />
-    <button className="btn primary">{t("Save")}</button></form>;
+    <div><button className="btn" data-act="save-about">{t("Save")}</button></div></form></section>;
 }

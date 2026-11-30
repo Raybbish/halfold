@@ -1,4 +1,7 @@
-// Searching the notes of every lecture from the home page (added after the migration).
+// Searching the notes of every lecture from the home page (added after the migration). The Studio layout of 2026-11-25:
+// the search box #search above the lecture list (#lecList a.item), and "Found in the notes" under it (.hits, one
+// a.foundline per match: time .ts, text .snip with the words marked, .foundtr "CODE · title"); a result opens the lecture
+// at that note (article.note.found).
 // Sample mode: notes of a lecture not opened yet are found, one search per pause in typing, words in any order, the
 // lecture list, opening a result at its point, the student's own note, no match, Chinese, phone width.
 // Real-backend mode (fake API by request interception): what is sent, a backend without the endpoint, a server error,
@@ -15,12 +18,12 @@ const check = (name, ok, detail) => { results.push(ok); console.log(`${ok ? 'PAS
     if (cfg) await setConfig(ctx, cfg);
     if (route) await ctx.route('**/*', route);
     const page = await ctx.newPage(); page.on('pageerror', e => errs.push(e.message));
-    await page.goto(ORIGIN + '/#/signin'); await page.fill('input[name=code]', 'abc'); await page.click('form.auth button'); await page.waitForSelector('.shell');
+    await page.goto(ORIGIN + '/#/signin'); await page.fill('input[name=code]', 'abc'); await page.click('form.auth button'); await page.waitForSelector('.nav a[href="#/review"]');
     if (!page.url().endsWith('#/home')) { await page.goto(ORIGIN + '/#/home'); }
-    await page.waitForSelector('input.search');
+    await page.waitForSelector('#search');
     return { ctx, page };
   };
-  const box = 'input.search';
+  const box = '#search';
   const snips = page => page.locator('.hits .snip').allInnerTexts();
   const marks = page => page.locator('.hits mark').allInnerTexts();
   const listText = page => page.locator('#lecList').innerText();
@@ -35,7 +38,7 @@ const check = (name, ok, detail) => { results.push(ok); console.log(`${ok ? 'PAS
     await page.click(box); await page.type(box, 'sunk', { delay: 60 });
     const early = await listText(page);
     await settle(page);
-    const s1 = { opened, early, snips: await snips(page), marks: await marks(page), list: await listText(page), calls: await page.evaluate(() => window.__q), focus: await page.evaluate(() => document.activeElement && document.activeElement.matches('input.search')) };
+    const s1 = { opened, early, snips: await snips(page), marks: await marks(page), list: await listText(page), calls: await page.evaluate(() => window.__q), focus: await page.evaluate(() => document.activeElement && document.activeElement.matches('#search')) };
     check('notes of a lecture not opened yet are found, with the word marked', opened.length === 0 && s1.snips.length === 1 && s1.snips[0].startsWith('A sunk cost cannot be recovered') && s1.marks.join() === 'sunk', s1);
     check('while the search is on its way the list says so, then lists the lecture whose notes matched', early === 'Searching the notes' && s1.list.includes('Opportunity cost and comparative advantage') && !s1.list.includes('No lecture matches'), { early, list: s1.list });
     check('one search after typing pauses, not one per letter; the box keeps focus', JSON.stringify(s1.calls) === '["sunk"]' && s1.focus, s1);
@@ -53,28 +56,28 @@ const check = (name, ok, detail) => { results.push(ok); console.log(`${ok ? 'PAS
 
     // Open a result: the lecture opens at that point, marked and in view, with the recording at its time
     await page.fill(box, 'bowed'); await settle(page);
-    const meta = await page.locator('.hits li').first().innerText();
-    await page.click('.hits .snip'); await page.waitForSelector('.pt.found');
-    const s4 = await page.evaluate(() => { const el = document.querySelector('.pt.found'), r = el.getBoundingClientRect(); return { url: location.hash, text: el.querySelector('.body').innerText, n: document.querySelectorAll('.pt.found').length, inView: r.top >= 0 && r.bottom <= innerHeight, scrolled: scrollY > 100, pos: window.__sidenote.state.pos }; });
-    check('a result shows the course, lecture and time', meta.includes('ECON 1001, Opportunity cost and comparative advantage') && meta.includes('31:05'), meta);
+    const meta = (await page.locator('.hits a.foundline').first().innerText()).replace(/\s+/g, ' ');
+    await page.click('.hits .snip'); await page.waitForSelector('article.note.found');
+    const s4 = await page.evaluate(() => { const el = document.querySelector('article.note.found'), r = el.getBoundingClientRect(); return { url: location.hash, text: el.querySelector('p.say').innerText, n: document.querySelectorAll('article.note.found').length, inView: r.top >= 0 && r.bottom <= innerHeight, scrolled: scrollY > 100, pos: window.__sidenote.state.pos }; });
+    check('a result shows the course, lecture and time', meta.includes('ECON 1001 · Opportunity cost and comparative advantage') && meta.includes('31:05'), meta);
     check('opening a result goes to that point in the lecture: marked, scrolled into view, recording at its time', s4.url === '#/lecture/econ-w9' && s4.n === 1 && s4.text.startsWith('A bowed-out PPF') && s4.inView && s4.scrolled && s4.pos === 1865, s4);
 
     // The student's own note, then back home: the box still has the text and the notes are searched again
-    await page.click('.tools label:has-text("Edit notes") input'); await page.click('.nsec >> nth=1 >> button:text-is("Add a note")');
+    await page.click('.tools input[name=edit]'); await page.click('section.notegrid >> nth=1 >> [data-act=addnote]');
     await page.fill('#overlay textarea[name=t]', 'My revision plan for the midterm'); await page.click('#overlay button:text-is("Save note")'); await page.waitForTimeout(300);
-    await page.click('.tools label:has-text("Edit notes") input');
+    await page.click('.tools input[name=edit]');
     await page.goto(ORIGIN + '/#/home'); await page.waitForSelector(box); await settle(page);
     const back = { value: await page.inputValue(box), snips: await snips(page), last: await page.evaluate(() => window.__q.slice(-1)[0]) };
     await page.fill(box, 'revision plan'); await settle(page);
-    const mine = { snips: await snips(page), time: await page.locator('.hits li .num').count() };
-    await page.click('.hits .snip'); await page.waitForSelector('.pt.found');
-    const mineFound = await page.locator('.pt.found').innerText();
+    const mine = { snips: await snips(page), time: (await page.locator('.hits a.foundline .ts').allInnerTexts()).join('') };
+    await page.click('.hits .snip'); await page.waitForSelector('article.note.found');
+    const mineFound = await page.locator('article.note.found').innerText();
     check('back on the home page the text is still in the box and the notes are searched again', back.value === 'bowed' && back.snips.length === 1 && back.last === 'bowed', back);
-    check('the student\'s own note is found (no time) and opens at that note', mine.snips.join() === 'My revision plan for the midterm' && mine.time === 0 && mineFound.includes('My revision plan for the midterm') && mineFound.includes('You'), { mine, mineFound });
+    check('the student\'s own note is found (no time) and opens at that note', mine.snips.join() === 'My revision plan for the midterm' && mine.time === '' && mineFound.includes('My revision plan for the midterm') && mineFound.includes('Your note'), { mine, mineFound });
 
     // A lecture opened without a search result has no marked point
-    await page.goto(ORIGIN + '/#/home'); await page.waitForSelector(box); await page.click('#lecList a.t:text-is("Opportunity cost and comparative advantage")'); await page.waitForSelector('.nsec');
-    check('opening the lecture from the list (not a result) marks nothing', (await page.locator('.pt.found').count()) === 0);
+    await page.goto(ORIGIN + '/#/home'); await page.waitForSelector(box); await page.click('#lecList a.item:has(.lessondata b:text-is("Opportunity cost and comparative advantage"))'); await page.waitForSelector('section.notegrid');
+    check('opening the lecture from the list (not a result) marks nothing', (await page.locator('article.note.found').count()) === 0);
 
     await ctx.close(); }
 
@@ -88,7 +91,7 @@ const check = (name, ok, detail) => { results.push(ok); console.log(`${ok ? 'PAS
 
   { const { ctx, page } = await open(null, null, { width: 375, height: 760 });
     await page.fill(box, 'opportunity cost'); await settle(page);
-    const ph = await page.evaluate(() => ({ n: document.querySelectorAll('.hits li').length, wide: document.documentElement.scrollWidth > innerWidth }));
+    const ph = await page.evaluate(() => ({ n: document.querySelectorAll('.hits a.foundline').length, wide: document.documentElement.scrollWidth > innerWidth }));
     check('phone width: the matches fit without sideways scrolling', ph.n > 1 && !ph.wide, ph);
     await ctx.close(); }
 
@@ -117,13 +120,13 @@ const check = (name, ok, detail) => { results.push(ok); console.log(`${ok ? 'PAS
     await page.fill(box, 'Supply  costs'); await settle(page);
     const r = { log: searches(be), auth: be.auth, snips: await snips(page), list: await listText(page) };
     check('sends GET /search?q= with the query and the token; a result for a lecture not on the list is left out', JSON.stringify(r.log) === '["GET /search?q=supply%20costs"]' && r.auth === 'Bearer tok' && r.snips.join('|') === 'Supply shifts right when costs fall' && r.list.includes('Week 1'), r);
-    await page.click('.hits .snip'); await page.waitForSelector('.pt.found');
-    check('opening the result loads the lecture and marks the point', (await page.locator('.pt.found .body').innerText()) === 'Supply shifts right when costs fall' && be.log.includes('GET /lectures/l1'));
+    await page.click('.hits .snip'); await page.waitForSelector('article.note.found');
+    check('opening the result loads the lecture and marks the point', (await page.locator('article.note.found p.say').innerText()) === 'Supply shifts right when costs fall' && be.log.includes('GET /lectures/l1'));
     await ctx.close(); }
 
   { const be = { log: [], results: () => [{ lecture: 'l1', text: 'Demand is a list of prices and quantities', t: 90 }] }; const { ctx, page } = await open({ USE_MOCK: false }, backend(be));
-    await page.fill(box, 'demand'); await settle(page); await page.click('.hits .snip'); await page.waitForSelector('.pt.found');
-    check('a result whose wording changed since is found by its time', (await page.locator('.pt.found .body').innerText()) === 'Demand is a schedule');
+    await page.fill(box, 'demand'); await settle(page); await page.click('.hits .snip'); await page.waitForSelector('article.note.found');
+    check('a result whose wording changed since is found by its time', (await page.locator('article.note.found p.say').innerText()) === 'Demand is a schedule');
     await ctx.close(); }
 
   { const be = { log: [], status: 404 }; const { ctx, page } = await open({ USE_MOCK: false }, backend(be));

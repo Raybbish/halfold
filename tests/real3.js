@@ -1,4 +1,5 @@
-// Adapted from tests/original/real3.js for the React build (see tests/harness.js). Only how the page is loaded and configured changed; the checks are as they were.
+// Adapted from tests/original/real3.js for the React build (see tests/harness.js), then moved to the Studio design of 2026-11-25
+// (signed-in pages have the top navigation, the page is in main#main, a note's time is its .stamp, More is [data-act=more]).
 // Retention hooks: what the page shows for audio.keptUntil, audio.expired and usage.audioDays (real-backend mode, fake API).
 const fs = require('fs');
 const { chromium, ORIGIN, serve, setConfig } = require('./harness');   // was: playwright from /opt/npm-tools, page from argv[2]
@@ -28,10 +29,10 @@ const DETAIL = audio => ({ audio, alerts: [], sections: [{ title: 'Part one', st
       if (p === '/shared/l1') return j({ lecture: lec, course: { id: 'c1', code: 'ECON 1001' }, detail: DETAIL(audio), sharedBy: 'Jasper' });
       return route.fulfill({ status: 404, contentType: 'application/json', body: '{"message":"Not found"}' });
     });
-    await page.goto(ORIGIN + '/#/signin'); await page.fill('input[name=code]', 'abc'); await page.click('form.auth button'); await page.waitForSelector('.shell');
+    await page.goto(ORIGIN + '/#/signin'); await page.fill('input[name=code]', 'abc'); await page.click('form.auth button'); await page.waitForSelector('.nav a[href="#/review"]');
     await page.goto(ORIGIN + '/#/lecture/l1'); await page.waitForSelector('.tabs');
-    const alerts = async () => (await page.locator('.main .alert').allInnerTexts()).map(s => s.replace(/\s+/g, ' '));
-    const more = async () => { await page.click('.page-h button:text-is("More")'); const t = (await page.locator('#overlay').innerText()).replace(/\s+/g, ' '); await page.keyboard.press('Escape'); return t; };
+    const alerts = async () => (await page.locator('#main .alert').allInnerTexts()).map(s => s.replace(/\s+/g, ' '));
+    const more = async () => { await page.click('.readerhead [data-act=more]'); const t = (await page.locator('#overlay').innerText()).replace(/\s+/g, ' '); await page.keyboard.press('Escape'); return t; };
     await fn({ page, alerts, more }); if (errs.length) check('no page errors', false, errs); await ctx.close();
   }
   const url = ORIGIN + '/audio/a.m4a';
@@ -39,13 +40,13 @@ const DETAIL = audio => ({ audio, alerts: [], sections: [{ title: 'Part one', st
   await run({ url }, undefined, async ({ page, alerts, more }) => {
     check('no retention fields: player, no notice, no date in the menu', (await page.locator('#pPlay').count()) === 1 && (await alerts()).length === 0 && !(await more()).includes('kept until'));
     await page.goto(ORIGIN + '/#/settings'); await page.waitForSelector('text=Plan and usage');
-    check('settings: no retention line without usage.audioDays', !(await page.locator('.main').innerText()).includes('Recordings are kept'));
+    check('settings: no retention line without usage.audioDays', !(await page.locator('#main').innerText()).includes('Recordings are kept'));
   });
   await run({ url, keptUntil: '2026-12-11' }, { minutesToday: 10, minutesLimit: 240, audioDays: 30 }, async ({ page, alerts, more }) => {
     check('30 days left: no notice on the page', (await alerts()).length === 0, await alerts());
     check('30 days left: the More menu shows the date', (await more()).includes('Recording kept until 11 Dec.'));
     await page.goto(ORIGIN + '/#/settings'); await page.waitForSelector('text=Plan and usage');
-    check('settings shows the plan\'s retention', (await page.locator('.main').innerText()).includes('Recordings are kept for 30 days on your plan.'));
+    check('settings shows the plan\'s retention', (await page.locator('#main').innerText()).includes('Recordings are kept for 30 days on your plan.'));
   });
   await run({ url, keptUntil: '2026-11-16' }, undefined, async ({ page, alerts }) => {
     const a = await alerts(); check('5 days left: notice with the date and days left', a.length === 1 && a[0] === 'Recording The recording of this lecture is kept until 16 Nov, 5 more days. The notes stay after that.' && (await page.locator('#pPlay').count()) === 1, a);
@@ -55,7 +56,7 @@ const DETAIL = audio => ({ audio, alerts: [], sections: [{ title: 'Part one', st
   await run({ expired: true }, undefined, async ({ page, alerts, more }) => {
     const a = await alerts(); check('expired: notice instead of the player', a.length === 1 && a[0].startsWith('Recording The recording of this lecture is no longer kept.') && (await page.locator('.player').count()) === 0, a);
     check('expired: no download link in the menu', !(await more()).includes('Download recording'));
-    await page.locator('.pt .ts').first().click(); await page.waitForTimeout(300);
+    await page.locator('article.note button.stamp').first().click(); await page.waitForTimeout(300);
     check('expired: timestamps still open the transcript line', (await page.locator('.seg-line.hit').getAttribute('id')) === 'seg-90');
     await page.screenshot({ path: 'shots3/keep-expired.png' });
     await page.goto(ORIGIN + '/#/s/l1'); await page.waitForSelector('.shared-bar');

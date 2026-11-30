@@ -7,12 +7,9 @@ import { bump } from "../lib/bus";
 import { R, S, rv } from "../state/app";
 import { overlay, toast } from "../state/overlay";
 import { route } from "../state/router";
-import { t } from "../i18n";
-import { Hal } from "../ui/icons";
+import { loc, t } from "../i18n";
 import { Shell } from "../ui/Shell";
-import { css } from "../ui/css";
 import { fx } from "../ui/Fx";
-import { Confetti } from "./lecture/Quiz";
 import type { ReviewCard } from "../types";
 
 /* Known on its lecture too: the lecture page, if it was opened in this visit, shows it as known when it is opened again. */
@@ -32,16 +29,18 @@ export function onReviewKey(e: KeyboardEvent) {
   else if (e.key === "ArrowDown") { e.preventDefault(); rvNext(false); }
 }
 
+/* Laid out as in the Studio design of 2026-11-25 (reviewPage() in its 65-review.js): the card on its own, no 3D flip. */
 export function Review() {
-  const c = rv.cards[rv.i], top = <div className="crumb"><a href="#/home">{t("Home")}</a>{t(" / Review")}</div>;
-  if (!rv.total) return <Shell active="review">{top}<div className="card" style={css("padding:32px;text-align:center")}><Hal size={60} mood="smile" /><h3 style={css("margin:14px 0 8px")}>{t("No cards to review")}</h3><p className="muted" style={css("margin-bottom:18px")}>{t("Flashcards from your lectures collect here until you mark them as known.")}</p><a className="btn primary" href="#/home">{t("Go to home")}</a></div></Shell>;
+  const c = rv.cards[rv.i], top = <><span className="meta" data-notr="">Spaced review</span><h1>{t("Today's review")}</h1></>;
+  if (!rv.total) return <Shell active="review">{top}<div className="narrow"><div className="sheet"><h2>{t("No cards to review")}</h2><p>{t("Flashcards from your lectures collect here until you mark them as known.")}</p><div className="row"><a className="text" href="#/home">{t("Go to home →")}</a></div></div></div></Shell>;
   if (!c) { const all = rv.known === rv.total;
-    return <Shell active="review">{top}<div className="qz"><div className="result" style={css(`background:${all ? "var(--yellow-soft)" : "#fff"}`)}>{rv.known ? <Confetti /> : null}<Hal size={72} mood="smile" /><h3 className="num" style={css("font-size:28px;margin-top:12px")}>{t(`${rv.known} of ${rv.total} marked as known`)}</h3><p className="muted" style={css("margin:8px 0 20px")}>{t(all ? "Nothing left to review. Record another lecture to get more." : "The rest come back the next time you open Review.")}</p>
-      <div style={css("display:flex;gap:12px;justify-content:center;flex-wrap:wrap")}>{all ? null : <button className="btn primary" onClick={reviewAgain}>{t("Go through the rest again")}</button>}<a className={"btn " + (all ? "primary" : "")} href="#/home">{t("Go to home")}</a></div></div></div></Shell>; }
+    return <Shell active="review">{top}<div className="narrow"><div className="sheet result"><h2>{t("This round is done.")}</h2><p className="num">{t(`${rv.known} of ${rv.total} marked as known`)}</p><p className="sub">{t(all ? "Nothing left to review. Record another lecture to get more." : "The rest come back the next time you open Review.")}</p>
+      <div className="row">{all ? null : <button className="text" data-act="rvagain" onClick={reviewAgain}>{t("Go through the rest again →")}</button>}<a className="text" href="#/home">{t("Go to home →")}</a></div></div></div></Shell>; }
+  const txt = rv.flip ? c.a : c.q;
   return <Shell active="review">{top}
-    <div className="page-h" style={css("margin-bottom:8px")}><div><h1>{t("Review")}</h1><p className="muted" style={css("margin-top:4px")}>{t("Cards from all your lectures that you have not marked as known.")}</p></div><span className="tag grey num" data-notr="">{rv.i + 1 + " / " + rv.total}</span></div>
-    <div className="fc"><button className={"flip" + (rv.flip ? " on" : "")} data-act="rvflip" onClick={e => { rv.flip = !rv.flip; e.currentTarget.classList.toggle("on"); }} aria-label={t("Flip card")}><span className="f" data-notr="">{fx(c.q)}</span><span className="f b" data-notr="">{fx(c.a)}</span></button>
-      <p className="small muted" style={css("margin-top:14px")}>{t("From")} <a data-notr="" href={"#/lecture/" + encodeURIComponent(c.lectureId)}>{c.lecture}</a></p>
-      <div className="ctl"><button className="btn plain" data-act="rvlater" onClick={() => rvNext(false)}>{t("Again later")}</button><button className="btn primary" data-act="rvknow" onClick={() => rvNext(true)}>{t("I know this")}</button></div>
+    <div className="narrow"><div className="split"><span className="meta" data-notr="">Review desk</span><span className="sub num" data-notr="">{loc((rv.total - rv.i) + " to go", "還有 " + (rv.total - rv.i) + " 張待溫習")}</span></div>
+      <button type="button" className={"flash" + (String(txt).length > 90 ? " long" : "")} data-act="rvflip" onClick={() => { rv.flip = !rv.flip; bump(); }} aria-label={t("Flip card")}><span className="meta" data-notr="">{rv.flip ? "Answer" : "Question"}</span><strong data-notr="">{fx(txt)}</strong><span className="sub"><span data-notr="">{"↻ "}</span>{t(rv.flip ? "Back to the question" : "Turn over for the answer")}</span></button>
+      <div className="row"><button className="btn light" data-act="rvlater" onClick={() => rvNext(false)}>{t("Again later")}</button><button className="btn" data-act="rvknow" onClick={() => rvNext(true)}>{t("I know this ✓")}</button></div>
+      <p className="sub" style={{ marginTop: 16 }}>{t("From")} <a className="text" data-notr="" href={"#/lecture/" + encodeURIComponent(c.lectureId)}>{c.lecture}</a></p>
       <p className="keys">{t("Space flips the card. Right arrow: I know this. Down arrow: again later.")}</p></div></Shell>;
 }

@@ -1,9 +1,11 @@
 /* ---------- sign in ----------
-   CONFIG.SIGN_IN "invite" (the default): the invite code, as in sidenote.html. "email" (set by the backend from phase 4):
-   the student's email, then the 6-digit code sent to it; an email new to Halfold also needs an invite code once. The
-   invite code field is on the form from the start (empty for someone who signed in with this email before), so it is
-   not sprung on people after they sent the code; when the server still asks for it (403), the field is marked and the
-   code from the email stays typed in, since it is still good. */
+   The Studio design of 2026-11-25 (signinPage() in its 40-ui-a.js), on our server's two ways in:
+   CONFIG.SIGN_IN "invite" (the default): the invite code alone, as in sidenote.html (POST /session {inviteCode, name}).
+   "email" (set by the backend): the student's email, then the 6-digit code sent to it. The invite code is not asked for
+   up front any more: our server answers POST /session with 403 when the address is new to Halfold, and keeps the code
+   from the email valid (server/src/login.ts). Only then does the invite code field appear, marked, with the server's
+   sentence under it, and the code typed stays; sending again with the invite code finishes signing in. A 403 that comes
+   with an invite code (not valid, used with another address) is an error, shown in red. */
 import { api } from "../api/api";
 import type { HttpError } from "../api/http";
 import { CONFIG } from "../config";
@@ -11,51 +13,42 @@ import { bump } from "../lib/bus";
 import { S, auth, exHref, session } from "../state/app";
 import { toast } from "../state/overlay";
 import { isZh, t } from "../i18n";
-import { Logo, Hal } from "../ui/icons";
-import { LangBtn } from "../ui/Shell";
-import { css } from "../ui/css";
+import { PubShell } from "../ui/Shell";
 import { val } from "../ui/form";
+
+const Sample = () => exHref() ? <p><a className="text" href={exHref()}>{t("Read a sample lecture first →")}</a></p> : null;
+const Name = () => <label className="field"><span>{t("Your name (optional)")}</span><input name="name" autoComplete="given-name" placeholder={t("What should we call you?")} defaultValue={auth.name} onInput={e => { auth.name = e.currentTarget.value; }} /></label>;
 
 export function SignIn() {
   if (CONFIG.SIGN_IN === "email") return <EmailSignIn />;
-  return <div className="pub dots" style={css("min-height:100vh")}><nav className="pub-nav"><Logo href="#/" /><span className="sp"></span><LangBtn /></nav>
-    <div className="center"><form className="auth" onSubmit={e => { e.preventDefault(); doSignIn(e.currentTarget); }}>
-      <div style={css("display:flex;gap:12px;align-items:center;margin-bottom:6px")}><Hal size={44} mood="smile" /><h1 style={css("font-size:26px")}>{t("Sign in to Halfold")}</h1></div>
-      <p className="muted" style={css("margin-bottom:20px")}>{t("Halfold is invite only for now. Enter the code you were given.")}</p>
+  return <PubShell minimal><div className="wrap page"><div className="narrow tight"><span className="meta" data-notr="">Halfold account</span><h1>{t("Sign in to Halfold")}</h1>
+    <p className="sub">{t("Halfold is invite only for now. Enter the code you were given.")}</p>
+    <form className="form section auth" onSubmit={e => { e.preventDefault(); doSignIn(e.currentTarget); }}>
       <label className="field"><span>{t("Invite code")}</span><input name="code" autoComplete="one-time-code" placeholder={t("For example a3f9c2")} defaultValue={auth.code} required /></label>
-      <label className="field"><span>{t("Your name (optional)")}</span><input name="name" autoComplete="given-name" placeholder={t("What should we call you?")} defaultValue={auth.name} /></label>
+      <Name />
       {auth.err ? <p className="err" role="alert">{t(auth.err)}</p> : null}
-      <button className="btn primary" style={css("width:100%")} disabled={auth.busy}>{t(auth.busy ? "Signing in" : "Sign in")}</button>
-      <p className="small muted" style={css("margin-top:14px")}>{exHref() ? <>{t("No code? Ask a classmate who uses Halfold, or open the ")}<a href={exHref()}>{t("example notes")}</a>{t(".")}</> : t("No code? Ask a classmate who uses Halfold.")}</p>
-    </form></div></div>;
+      <button className="btn wide" disabled={auth.busy}>{t(auth.busy ? "Signing in" : "Sign in")}</button>
+    </form>
+    <p className="sub">{t("No code? Ask a classmate who uses Halfold.")}</p><Sample />
+  </div></div></PubShell>;
 }
-
-/* The invite code field, on both steps. Marked (and required) once the server asked for it. */
-const InviteField = () => <label className={`field ${auth.invite ? "need" : ""}`}><span>{t("Invite code (only the first time)")}</span><input name="code" autoComplete="off" placeholder={t("For example a3f9c2")} defaultValue={auth.code} onInput={e => { auth.code = e.currentTarget.value; }} required={auth.invite} /></label>;
 
 function EmailSignIn() {
   const second = auth.step === "code";
-  return <div className="pub dots" style={css("min-height:100vh")}><nav className="pub-nav"><Logo href="#/" /><span className="sp"></span><LangBtn /></nav>
-    <div className="center"><form className="auth" onSubmit={e => { e.preventDefault(); if (second) doCodeSignIn(e.currentTarget); else doSendCode(e.currentTarget); }}>
-      <div style={css("display:flex;gap:12px;align-items:center;margin-bottom:6px")}><Hal size={44} mood="smile" /><h1 style={css("font-size:26px")}>{t("Sign in to Halfold")}</h1></div>
-      {second ? <>
-        <p className="muted" style={css("margin-bottom:20px")}>{t("We sent a 6-digit code to " + auth.email + ". Check your inbox and spam folder.")}</p>
-        <label className="field"><span>{t("Code from the email")}</span><input name="otp" inputMode="numeric" autoComplete="one-time-code" maxLength={7} placeholder="123456" defaultValue={auth.otp} onInput={e => { auth.otp = e.currentTarget.value; }} required /></label>
-        <InviteField />
-        {auth.need ? <p className="small need-note" role="alert">{t(auth.need)}{isZh() ? "" : " "}{t("Your code from the email is still good.")}</p> : null}
-        {auth.invite || auth.code ? <label className="field"><span>{t("Your name (optional)")}</span><input name="name" autoComplete="given-name" placeholder={t("What should we call you?")} defaultValue={auth.name} onInput={e => { auth.name = e.currentTarget.value; }} /></label> : null}
-      </> : <>
-        <p className="muted" style={css("margin-bottom:20px")}>{t("Enter your email. Halfold sends you a 6-digit code to sign in.")}</p>
-        <label className="field"><span>{t("Email")}</span><input name="email" type="email" inputMode="email" autoComplete="email" placeholder={t("you@university.edu")} defaultValue={auth.email} onInput={e => { auth.email = e.currentTarget.value; }} required /></label>
-        <InviteField />
-      </>}
+  return <PubShell minimal><div className="wrap page"><div className="narrow tight"><span className="meta" data-notr="">Halfold account</span><h1>{t("Sign in to Halfold")}</h1>
+    {second ? <><p className="sub">{t("We sent a 6-digit code to")}</p><p style={{ marginTop: 2 }}><b data-notr="">{auth.email}</b>{"　"}<button type="button" className="ts" data-act="chgmail" onClick={otherEmail} disabled={auth.busy}>{t("Change the address")}</button></p></>
+      : <p className="sub">{t("Enter your email and we send you a 6-digit code. There is no password to remember.")}</p>}
+    <form className="form section auth" onSubmit={e => { e.preventDefault(); if (second) doCodeSignIn(e.currentTarget); else doSendCode(e.currentTarget); }}>
+      {second ? <label className="field"><span>{t("Code from the email")}</span><input name="otp" inputMode="numeric" autoComplete="one-time-code" maxLength={7} placeholder="123456" defaultValue={auth.otp} onInput={e => { auth.otp = e.currentTarget.value; }} required /></label>
+        : <label className="field"><span>{t("Email")}</span><input name="email" type="email" inputMode="email" autoComplete="email" placeholder={t("you@university.edu")} defaultValue={auth.email} onInput={e => { auth.email = e.currentTarget.value; }} required /></label>}
+      {second && auth.invite ? <label className="field need"><span>{t("Invite code")}</span><input name="code" autoComplete="off" placeholder={t("For example a3f9c2")} defaultValue={auth.code} onInput={e => { auth.code = e.currentTarget.value; }} required /></label> : null}
+      {auth.need ? <p className="sub need-note" role="alert">{t(auth.need)}{isZh() ? "" : " "}{t("Your code from the email is still good.")}</p> : null}
+      {second ? <Name /> : null}
       {auth.err ? <p className="err" role="alert">{t(auth.err)}</p> : null}
-      <button className="btn primary" style={css("width:100%")} disabled={auth.busy}>{t(auth.busy ? (second ? "Signing in" : "Sending") : (second ? "Sign in" : "Send code"))}</button>
-      {second ? <div style={css("display:flex;gap:8px;flex-wrap:wrap;margin-top:12px")}>
-        <button type="button" className="btn plain sm" onClick={otherEmail} disabled={auth.busy}>{t("Use another email")}</button>
-        <button type="button" className="btn plain sm" onClick={resendCode} disabled={auth.busy}>{t("Send a new code")}</button></div>
-        : <p className="small muted" style={css("margin-top:14px")}>{exHref() ? <>{t("Signed in with this email before? Leave the invite code empty. New to Halfold? Ask a classmate who uses it for an invite code, or open the ")}<a href={exHref()}>{t("example notes")}</a>{t(".")}</> : t("Signed in with this email before? Leave the invite code empty. New to Halfold? Ask a classmate who uses it for an invite code.")}</p>}
-    </form></div></div>;
+      <button className="btn wide" disabled={auth.busy}>{t(second ? (auth.busy ? "Signing in" : "Sign in") : (auth.busy ? "Sending" : "Send me the code"))}</button>
+    </form>
+    {second ? <p className="sub">{t("Nothing after a minute? Look in spam, or")} <button type="button" className="ts" data-act="resend" onClick={resendCode} disabled={auth.busy}>{t("send a new code")}</button></p> : <Sample />}
+  </div></div></PubShell>;
 }
 
 function signedIn(token: string, user: { name: string }) {
@@ -71,23 +64,23 @@ async function doSignIn(f: HTMLFormElement) {
 }
 
 async function doSendCode(f: HTMLFormElement) {
-  const email = val(f, "email").trim(), code = val(f, "code").trim(); Object.assign(auth, { busy: true, err: "", email, code }); bump();
-  try { await api.sendCode(email); Object.assign(auth, { busy: false, step: "code", invite: false, need: "", otp: "" }); bump(); }
+  const email = val(f, "email").trim(); Object.assign(auth, { busy: true, err: "", email }); bump();
+  try { await api.sendCode(email); Object.assign(auth, { busy: false, step: "code", invite: false, need: "", otp: "", code: "" }); bump(); document.querySelector<HTMLInputElement>("input[name=otp]")?.focus(); }
   catch (e) { auth.busy = false; auth.err = (e as Error).message; bump(); }
 }
 
-/* A 403 without an invite code is the server asking for one (an address new to Halfold): a note under the marked field,
-   not an error. A 403 with one (not valid, used with another address) is an error, and the field is marked too. */
+/* A 403 without an invite code is the server asking for one (an address new to Halfold): the field appears with a note,
+   not an error. A 403 with one (not valid, used with another address) is an error, and the field stays. */
 async function doCodeSignIn(f: HTMLFormElement) {
-  const otp = val(f, "otp"), code = val(f, "code").trim(), name = f.querySelector("input[name=name]") ? val(f, "name") : "";
+  const otp = val(f, "otp"), code = f.querySelector("input[name=code]") ? val(f, "code").trim() : "", name = val(f, "name");
   Object.assign(auth, { busy: true, err: "", need: "", otp, code, name }); bump();
   try { const r = await api.signInWithCode(auth.email, otp, name, code); signedIn(r.token, r.user); }
   catch (e) { const msg = (e as Error).message; auth.busy = false;
     if ((e as HttpError).status === 403) { auth.invite = true; if (code) auth.err = msg; else auth.need = msg; } else auth.err = msg;
-    bump(); (f.querySelector(auth.invite ? "input[name=code]" : "input[name=otp]") as HTMLInputElement | null)?.focus(); }
+    bump(); document.querySelector<HTMLInputElement>(auth.invite ? "input[name=code]" : "input[name=otp]")?.focus(); }
 }
 
-function otherEmail() { Object.assign(auth, { step: "email", err: "", invite: false, need: "", otp: "", name: "" }); bump(); }
+function otherEmail() { Object.assign(auth, { step: "email", err: "", invite: false, need: "", otp: "", code: "", name: "" }); bump(); }
 async function resendCode() {
   Object.assign(auth, { busy: true, err: "" }); bump();
   try { await api.sendCode(auth.email); Object.assign(auth, { busy: false, otp: "" }); bump(); toast("A new code is on its way."); }

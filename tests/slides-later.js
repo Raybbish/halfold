@@ -8,6 +8,10 @@ const { chromium, ORIGIN, serve, setConfig } = require('./harness');
 const results = [];
 const check = (name, ok, detail) => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok || detail === undefined ? '' : '  -> ' + JSON.stringify(detail)}`); };
 const MB = 1048576;
+const SIGNED_IN = '.nav a[href="#/review"]';   // the top navigation of a signed-in page
+const NOTES = '#main section.notegrid';         // one topic of the notes: its card (article.slide) and its notes (article.note)
+const UPLOAD_MODE = '.modes button.mode[data-act=mode-upload]', SUBMIT = 'form button[data-act=submit-new]';
+const MORE = '.readerhead button[data-act=more]';
 const pdf = (size = MB) => ({ name: 'week10-slides.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(size, 1) });
 
 (async () => {
@@ -18,12 +22,12 @@ const pdf = (size = MB) => ({ name: 'week10-slides.pdf', mimeType: 'application/
     if (cfg) await setConfig(ctx, cfg);
     if (route) await ctx.route('**/*', route);
     const page = await ctx.newPage(); page.on('pageerror', e => errs.push(e.message));
-    await page.goto(ORIGIN + '/#/signin'); await page.fill('input[name=code]', 'abc'); await page.click('form.auth button'); await page.waitForSelector('.shell');
+    await page.goto(ORIGIN + '/#/signin'); await page.fill('input[name=code]', 'abc'); await page.click('form.auth button'); await page.waitForSelector(SIGNED_IN);
     return { ctx, page };
   };
   const clearToasts = page => page.evaluate(() => document.querySelectorAll('.toast').forEach(t => t.remove()));
   const toast = async (page, timeout = 15000) => { await page.waitForSelector('.toast', { timeout }); return page.locator('.toast').last().innerText(); };
-  /* The notice that ends the filing (the first one, "Slides added. Hal is putting...", comes right after the upload). */
+  /* The notice that ends the filing (the first one, "Slides added. Halfold is putting...", comes right after the upload). */
   const END = /^(Your notes are now under the slides\.|The slides could not be matched|Still working|筆記已經放到簡報下)/;
   const endToast = async (page, timeout = 15000) => { await page.waitForFunction(re => [...document.querySelectorAll('.toast')].some(t => new RegExp(re).test(t.textContent)), END.source, { timeout }); return (await page.locator('.toast').allInnerTexts()).filter(x => END.test(x)).pop(); };
   const noModal = async page => (await page.locator('#overlay .modal').count()) === 0;
@@ -32,24 +36,26 @@ const pdf = (size = MB) => ({ name: 'week10-slides.pdf', mimeType: 'application/
   const modalGone = async page => { try { await page.waitForSelector('#overlay .modal', { state: 'detached', timeout: 3000 }); return true; }
     catch (e) { return (await page.locator('#overlay .modal').first().innerText().catch(() => '(unreadable)')).replace(/\s+/g, ' ').slice(0, 200); } };
   const tabs = page => page.locator('.tabs button').allInnerTexts();
-  const hint = page => page.locator('.main p:has(button.ts:text-is("Add slides"))').count();
+  const hint = page => page.locator('#main p:has(button.ts:text-is("Add slides"))').count();
+  /* Topics filed under slides: the topic card's label names its slides ("TEST 1001 / Slides 1 to 2"), not "Topic 01". */
+  const slideLabels = page => page.locator(NOTES + ' article.slide .meta').filter({ hasText: /Slides? \d/ }).count();
   // Choose a file in the picker that Add slides opens (from the More menu or from the line under the notes).
-  const viaMore = async (page, file) => { await clearToasts(page); await page.click('.page-h button:text-is("More")'); const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#overlay button:text-is("Add slides")')]); await fc.setFiles(file); };
-  const viaHint = async (page, file) => { await clearToasts(page); const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('.main button.ts:text-is("Add slides")')]); await fc.setFiles(file); };
+  const viaMore = async (page, file) => { await clearToasts(page); await page.click(MORE); const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#overlay button:text-is("Add slides")')]); await fc.setFiles(file); };
+  const viaHint = async (page, file) => { await clearToasts(page); const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#main button.ts:text-is("Add slides")')]); await fc.setFiles(file); };
 
   console.log('=== sample data ===');
   { const { ctx, page } = await open();
     // A lecture made from an uploaded recording, without slides
-    await page.goto(ORIGIN + '/#/new'); await page.waitForSelector('.choice'); await page.click('.choice button:nth-child(2)');
+    await page.goto(ORIGIN + '/#/new'); await page.waitForSelector('.modes'); await page.click(UPLOAD_MODE);
     await page.setInputFiles('#fRec', { name: 'week10.mp3', mimeType: 'audio/mpeg', buffer: Buffer.alloc(MB, 1) });
-    await page.click('form button.btn.blue'); await page.waitForSelector('.tabs', { timeout: 20000 }); await page.waitForTimeout(300);
+    await page.click(SUBMIT); await page.waitForSelector('.tabs', { timeout: 20000 }); await page.waitForTimeout(300);
     const id = decodeURIComponent(page.url().split('#/lecture/')[1]);
-    const before = { tabs: await tabs(page), tags: await page.locator('.nsec h3 .tag').count(), hint: await hint(page) };
-    await page.click('.page-h button:text-is("More")'); before.more = await page.locator('#overlay button:text-is("Add slides")').count(); await page.keyboard.press('Escape');
+    const before = { tabs: await tabs(page), tags: await slideLabels(page), hint: await hint(page) };
+    await page.click(MORE); before.more = await page.locator('#overlay button:text-is("Add slides")').count(); await page.keyboard.press('Escape');
     check('notes made without slides: no Slides tab, no slide labels, and Add slides under the notes and in More', !before.tabs.includes('Slides') && before.tags === 0 && before.hint === 1 && before.more === 1, before);
 
     // The student's own note, to see that it stays
-    await page.click('.tools label:has-text("Edit notes") input'); await page.click('.nsec >> nth=0 >> button:text-is("Add a note")');
+    await page.click('.tools label:has-text("Edit notes") input'); await page.click(NOTES + ' >> nth=0 >> button[data-act=addnote]');
     await page.fill('#overlay textarea[name=t]', 'My own point about week 10'); await page.click('#overlay button:text-is("Save note")'); await page.waitForTimeout(300);
     await page.click('.tools label:has-text("Edit notes") input');
 
@@ -64,38 +70,38 @@ const pdf = (size = MB) => ({ name: 'week10-slides.pdf', mimeType: 'application/
     await viaHint(page, pdf(4 * MB));
     const t1 = await toast(page);
     const kept = await page.evaluate(id => window.__sidenote.S.lectures.some(l => l.id === id), id);
-    check('Cancel while uploading stops it and keeps the lecture and its notes', (await page.evaluate(() => window.__cancelled)) && t1 === 'Upload cancelled.' && await noModal(page) && kept && page.url().endsWith('#/lecture/' + encodeURIComponent(id)) && (await page.locator('.nsec').count()) > 0, { t1, kept });
+    check('Cancel while uploading stops it and keeps the lecture and its notes', (await page.evaluate(() => window.__cancelled)) && t1 === 'Upload cancelled.' && await noModal(page) && kept && page.url().endsWith('#/lecture/' + encodeURIComponent(id)) && (await page.locator(NOTES).count()) > 0, { t1, kept });
 
     // Add slides from More
     await page.evaluate(() => { window.__seen = []; new MutationObserver(() => { const h = document.querySelector('#overlay h3'); if (h && !window.__seen.includes(h.textContent)) window.__seen.push(h.textContent); }).observe(document.getElementById('overlay'), { subtree: true, childList: true, characterData: true }); });
     await viaMore(page, pdf());
-    await page.waitForSelector('.toast:has-text("Slides added. Hal is putting your notes under them.")');
-    const during = { modal: await noModal(page), notes: await page.locator('.nsec').count(), notice: await page.locator('.main .alert:has-text("Hal is putting your notes under the slides")').count(), hint: await hint(page) };
+    await page.waitForSelector('.toast:has-text("Slides added. Halfold is putting your notes under them.")');
+    const during = { modal: await noModal(page), notes: await page.locator(NOTES).count(), notice: await page.locator('#main .alert:has-text("Halfold is putting your notes under the slides")').count(), hint: await hint(page) };
     const t2 = await endToast(page);
     const seen = await page.evaluate(() => window.__seen);
-    check('adding slides shows the upload only; then the notes stay readable with a notice while Hal files them, and Add slides is gone meanwhile',
-      seen.includes('Uploading') && !seen.some(x => /Hal is putting/.test(x)) && during.modal && during.notes > 0 && during.notice === 1 && during.hint === 0, { seen, during });
-    const after = { toast: t2, tabs: await tabs(page), tags: await page.locator('.nsec h3 .tag').count(), hint: await hint(page), mine: (await page.locator('.nsec').first().innerText()).includes('My own point about week 10') };
-    after.notice = await page.locator('.main .alert:has-text("Hal is putting your notes")').count();
+    check('adding slides shows the upload only; then the notes stay readable with a notice while Halfold files them, and Add slides is gone meanwhile',
+      seen.includes('Uploading') && !seen.some(x => /Halfold is putting/.test(x)) && during.modal && during.notes > 0 && during.notice === 1 && during.hint === 0, { seen, during });
+    const after = { toast: t2, tabs: await tabs(page), tags: await slideLabels(page), hint: await hint(page), mine: (await page.locator(NOTES).first().innerText()).includes('My own point about week 10') };
+    after.notice = await page.locator('#main .alert:has-text("Halfold is putting your notes")').count();
     check('then the notes are under the slides: a notice, Slides tab, slide labels, no more Add slides', after.toast === 'Your notes are now under the slides.' && after.tabs.includes('Slides') && after.tags > 0 && after.hint === 0 && after.notice === 0 && await noModal(page), after);
     check('the note the student added is still there', after.mine);
-    await page.click('.page-h button:text-is("More")');
+    await page.click(MORE);
     check('a lecture with slides has no Add slides in More', (await page.locator('#overlay button:text-is("Add slides")').count()) === 0); await page.keyboard.press('Escape');
 
     // The sample lecture that has had slides all along
-    await page.goto(ORIGIN + '/#/lecture/econ-w9'); await page.waitForSelector('.nsec');
+    await page.goto(ORIGIN + '/#/lecture/econ-w9'); await page.waitForSelector(NOTES);
     check('the sample lecture with slides shows no Add slides line', (await hint(page)) === 0);
 
     // Chinese
-    await page.goto(ORIGIN + '/#/new'); await page.waitForSelector('.choice'); await page.click('.choice button:nth-child(2)');
+    await page.goto(ORIGIN + '/#/new'); await page.waitForSelector('.modes'); await page.click(UPLOAD_MODE);
     await page.setInputFiles('#fRec', { name: 'week11.mp3', mimeType: 'audio/mpeg', buffer: Buffer.alloc(MB, 1) });
-    await page.click('form button.btn.blue'); await page.waitForSelector('.tabs', { timeout: 20000 }); await page.waitForTimeout(300);
+    await page.click(SUBMIT); await page.waitForSelector('.tabs', { timeout: 20000 }); await page.waitForTimeout(300);
     await page.evaluate(() => window.__sidenote.setLang('zh'));
-    const zhLine = await page.locator('.main p:has(button.ts)').filter({ hasText: '簡報' }).innerText();
+    const zhLine = await page.locator('#main p:has(button.ts)').filter({ hasText: '簡報' }).innerText();
     await page.evaluate(() => { window.__seen = []; });
-    await clearToasts(page); const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('.main button.ts:text-is("加入簡報")')]); await fc.setFiles(pdf());
-    await page.waitForSelector('.toast:has-text("已加入簡報，Hal 正在把筆記放到每一頁下。")');
-    const znotice = await page.locator('.main .alert').filter({ hasText: 'Hal 正在把筆記放到簡報下，需要一兩分鐘，你可以繼續閱讀。' }).count();
+    await clearToasts(page); const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#main button.ts:text-is("加入簡報")')]); await fc.setFiles(pdf());
+    await page.waitForSelector('.toast:has-text("已加入簡報，Halfold 正在把筆記放到每一頁下。")');
+    const znotice = await page.locator('#main .alert').filter({ hasText: 'Halfold 正在把筆記對應到簡報每一頁，需要一兩分鐘，你可以繼續讀。' }).count();
     const zt = await endToast(page);
     check('in Chinese: the line under the notes, the notice while filing and the result', zhLine === '這堂課還沒有簡報。 加入簡報' && znotice === 1 && zt === '筆記已經放到簡報下。', { zhLine, znotice, zt });
     await ctx.close(); }
@@ -123,7 +129,7 @@ const pdf = (size = MB) => ({ name: 'week10-slides.pdf', mimeType: 'application/
     if (m === 'GET' && p === '/lectures/l1') return j({ lecture: { ...lec, status: be.forever || filing ? 'processing' : 'ready' }, detail: detail(be.upload && !be.uploadFails && !be.filingFails && !filing) });
     return j({ message: 'Not found' }, 404);
   };
-  const realOpen = async be => { const r = await open({ USE_MOCK: false, POLL_MS: be.pollMs || 50 }, backend(be)); await r.page.goto(ORIGIN + '/#/lecture/l1'); await r.page.waitForSelector('.nsec'); return r; };
+  const realOpen = async be => { const r = await open({ USE_MOCK: false, POLL_MS: be.pollMs || 50 }, backend(be)); await r.page.goto(ORIGIN + '/#/lecture/l1'); await r.page.waitForSelector(NOTES); return r; };
 
   { const be = { log: [] }; const { ctx, page } = await realOpen(be);
     await viaMore(page, pdf(MB / 2)); const t = await endToast(page);
@@ -135,23 +141,23 @@ const pdf = (size = MB) => ({ name: 'week10-slides.pdf', mimeType: 'application/
 
   /* Going elsewhere while the notes are filed: a notice there links back. A reload while filing picks the check up again. */
   { const be = { log: [], slow: 25, pollMs: 100 }; const { ctx, page } = await realOpen(be);
-    await viaMore(page, pdf(MB / 2)); await page.waitForSelector('.main .alert:has-text("Hal is putting your notes")');
-    await page.reload(); await page.waitForSelector('.nsec');
-    const reloaded = { notes: await page.locator('.nsec').count(), notice: await page.locator('.main .alert:has-text("Hal is putting your notes")').count() };
+    await viaMore(page, pdf(MB / 2)); await page.waitForSelector('#main .alert:has-text("Halfold is putting your notes")');
+    await page.reload(); await page.waitForSelector(NOTES);
+    const reloaded = { notes: await page.locator(NOTES).count(), notice: await page.locator('#main .alert:has-text("Halfold is putting your notes")').count() };
     check('a reload while the notes are filed shows the notes with the notice and keeps checking', reloaded.notes === 1 && reloaded.notice === 1, reloaded);
-    await page.goto(ORIGIN + '/#/home'); await page.waitForSelector('.shell');
+    await page.goto(ORIGIN + '/#/home'); await page.waitForSelector(SIGNED_IN);
     const t = await endToast(page, 20000), href = await page.locator('a.toast').filter({ hasText: 'Your notes are now under the slides.' }).getAttribute('href').catch(() => null);
     check('on another page the end of the filing is a notice that links to the lecture', t.startsWith('Your notes are now under the slides.') && href === '#/lecture/l1', { t, href });
     await ctx.close(); }
 
   { const be = { log: [], filingFails: true }; const { ctx, page } = await realOpen(be);
     await viaMore(page, pdf(MB / 2)); const t = await endToast(page);
-    check('if the lecture still has no slides afterwards, says so and keeps the notes', t === 'The slides could not be matched to the notes. The notes are as they were.' && !(await tabs(page)).includes('Slides') && (await page.locator('.nsec').count()) === 1 && await noModal(page), t);
+    check('if the lecture still has no slides afterwards, says so and keeps the notes', t === 'The slides could not be matched to the notes. The notes are as they were.' && !(await tabs(page)).includes('Slides') && (await page.locator(NOTES).count()) === 1 && await noModal(page), t);
     await ctx.close(); }
 
   { const be = { log: [], uploadFails: true }; const { ctx, page } = await realOpen(be);
     await viaMore(page, pdf(MB / 2)); const t = await toast(page);
-    check('a server error shows the server\'s message and leaves the lecture as it was', t === 'That PDF is too large for your plan.' && await noModal(page) && (await page.locator('.nsec').count()) === 1 && !be.log.some(x => /status$/.test(x)), t);
+    check('a server error shows the server\'s message and leaves the lecture as it was', t === 'That PDF is too large for your plan.' && await noModal(page) && (await page.locator(NOTES).count()) === 1 && !be.log.some(x => /status$/.test(x)), t);
     await ctx.close(); }
 
   { const be = { log: [], forever: true, pollMs: 5 }; const { ctx, page } = await realOpen(be);

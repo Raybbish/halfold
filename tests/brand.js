@@ -1,7 +1,8 @@
-// The product is called Halfold and the mascot Hal. Real-backend mode (fake API by request interception): the page title and
-// the home-screen name, the logo (Hal drawn as the original sticky note with a folded corner, its mood shown by its mouth),
-// the tag on a point that is not on the slides and the filter for it, no
-// leftover "Sidenote" or "Sid" on the main pages in English and Chinese, and the internal storage name still sidenote.session.
+// The product is called Halfold and the mascot Hal. Real-backend mode (fake API by request interception): the page titles (one per
+// page since the Studio design of 2026-11-25) and the home-screen name, the logo (Hal drawn as the original sticky note with a folded
+// corner, and the word "halfold"), Hal only in the logo (the Studio design has no mascot elsewhere), the label on a note that is not
+// on the slides and the filter for it, no leftover "Sidenote" or "Sid" on the main pages in English and Chinese, and the internal
+// storage name still sidenote.session.
 const { chromium, ORIGIN, serve, setConfig } = require('./harness');
 const results = [];
 const check = (name, ok, detail) => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok || detail === undefined ? '' : '  -> ' + JSON.stringify(detail)}`); };
@@ -25,10 +26,13 @@ const check = (name, ok, detail) => { results.push(ok); console.log(`${ok ? 'PAS
     return j({ message: 'Not found' }, 404);
   });
   const page = await ctx.newPage(); page.on('pageerror', e => errs.push(e.message));
-  await page.goto(ORIGIN + '/#/signin'); await page.fill('input[name=code]', 'abc'); await page.click('form.auth button'); await page.waitForSelector('.shell');
+  await page.goto(ORIGIN + '/#/'); await page.waitForSelector('.hero'); const landTitle = await page.title();
+  await page.goto(ORIGIN + '/#/signin'); await page.fill('input[name=code]', 'abc'); await page.click('form.auth button'); await page.waitForSelector('.nav a[href="#/review"]');
+  await page.waitForSelector('#lecList'); await page.waitForFunction(() => document.title === 'My lectures · Halfold', null, { timeout: 5000 }).catch(() => {});
 
   const logoText = (await page.locator('.logo').first().innerText()).trim();
-  check('title and home-screen name say Halfold', /^Halfold: /.test(await page.title()) && await page.getAttribute('meta[name=apple-mobile-web-app-title]', 'content') === 'Halfold', await page.title());
+  const homeTitle = await page.title();
+  check('title and home-screen name say Halfold', homeTitle === 'My lectures · Halfold' && landTitle === 'Halfold · Catch what the slides miss.' && await page.getAttribute('meta[name=apple-mobile-web-app-title]', 'content') === 'Halfold', { homeTitle, landTitle });
   const logoSvg = page.locator('.logo').first().locator('svg');
   const shape = await logoSvg.evaluate(svg => { const ps = [...svg.querySelectorAll('path')], d = x => ps.find(p => p.getAttribute('d') === x);
     const note = d('M3 3h26v17l-9 9H3z'), fold = d('M29 20h-9v9');
@@ -38,22 +42,23 @@ const check = (name, ok, detail) => { results.push(ok); console.log(`${ok ? 'PAS
   check('the favicon is the same sticky note with two eyes', icon.includes("d='M3 3h26v17l-9 9H3z'") && icon.includes("cx='11.5'") && icon.includes("cx='20.5'") && !icon.includes("M3 3h13v26H3z"), icon);
   const weight = await page.locator('.logo').first().evaluate(e => getComputedStyle(e).fontWeight);
   check('the wordmark is font-weight 800', weight === '800', weight);
-  /* Hal's mood is its mouth: smiling beside the greeting on home, sad on a page that does not exist. */
-  const smile = await page.locator('.page-h svg.sid path').evaluateAll(ps => ps.some(p => p.getAttribute('d') === 'M12.5 18.5q3.5 3 7 0'));
-  await page.goto(ORIGIN + '/#/nowhere'); await page.waitForSelector('.card h3');
-  const sad = await page.locator('.card svg.sid path').evaluateAll(ps => ps.some(p => p.getAttribute('d') === 'M12.5 20.5q3.5 -3 7 0'));
-  check('Hal shows its mood: a smile beside the greeting on home, a sad mouth on a missing page', smile && sad, { smile, sad });
+  /* The Studio design has no mascot outside the logo (the moods in the greeting and on the problem cards are gone): Hal is drawn
+     once, in the logo, on home, on a page that does not exist and on a lecture. */
+  const hals = () => page.evaluate(() => { const all = [...document.querySelectorAll('svg.sid')]; return { inLogo: all.filter(s => s.closest('.logo')).length, elsewhere: all.filter(s => !s.closest('.logo')).map(s => s.parentElement.className) }; });
+  const onHome = await hals();
+  await page.goto(ORIGIN + '/#/nowhere'); await page.waitForSelector('.card.wait h3'); const onMissing = await hals();
+  await page.goto(ORIGIN + '/#/lecture/l1'); await page.waitForSelector('article.note.off'); const onLecture = await hals();
+  check('Hal appears only in the logo (home, a missing page, a lecture)', [onHome, onMissing, onLecture].every(h => h.inLogo === 1 && h.elsewhere.length === 0), { onHome, onMissing, onLecture });
 
-  await page.goto(ORIGIN + '/#/lecture/l1'); await page.waitForSelector('.pt.off');
-  const offTag = (await page.locator('.pt.off .tag').first().innerText()).trim(), toolsText = await page.locator('.tools').innerText();
-  check('a point not on the slides is tagged "Not on slides"', offTag === 'Not on slides', offTag);
+  const offTag = (await page.locator('article.note.off .labeltext.said').first().innerText()).trim(), toolsText = await page.locator('.tools').innerText();
+  check('a note not on the slides is labelled "Said in class, not on the slides"', offTag === 'Said in class, not on the slides' && (await page.locator('article.note:not(.off) .labeltext.said').count()) === 0, offTag);
   check('the filter says "Only what is not on the slides"', /Only what is not on the slides/.test(toolsText), toolsText);
 
   const pages = [['the landing page', '#/'], ['home', '#/home'], ['a lecture', '#/lecture/l1'], ['settings', '#/settings'], ['new lecture', '#/new']];
   for (const lang of ['en', 'zh']) {
     await page.evaluate(l => window.__sidenote.setLang(l), lang);
     for (const [name, hash] of pages) {
-      await page.goto(ORIGIN + '/' + hash); await page.waitForSelector('.shell, .landing, h1', { timeout: 10000 }); await page.waitForTimeout(250);
+      await page.goto(ORIGIN + '/' + hash); await page.waitForSelector('.nav a[href="#/review"], .hero, h1', { timeout: 10000 }); await page.waitForTimeout(250);
       const body = await page.innerText('body');
       check(`no "Halfnote", "Sidenote" or "Sid " on ${name} (${lang === 'en' ? 'English' : 'Chinese'})`, !/Halfnote|Sidenote|\bSid\b|旁註/.test(body), body.match(/.{0,30}(Halfnote|Sidenote|\bSid\b|旁註).{0,30}/));
     }

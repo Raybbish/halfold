@@ -8,8 +8,6 @@ import { bump } from "../lib/bus";
 import { closeModal } from "../state/overlay";
 import { t } from "../i18n";
 import { openModal } from "./Overlay";
-import { Hal } from "./icons";
-import { css } from "./css";
 
 export const isLimit = (e: unknown) => { const s = (e as HttpError | null)?.status; return s === 429 || s === 402; };
 
@@ -19,10 +17,10 @@ export const lecturesLine = (u: Usage | null | undefined) => u && u.lecturesThis
 /* slides: the limit refused a recorded lecture; a study pack from the slides alone is not counted, so it is offered. */
 export function limitModal(message: string, o: { slides?: boolean } = {}) {
   const line = lecturesLine(S.usage);
-  openModal(() => <><div style={css("display:flex;gap:12px;align-items:center;margin-bottom:10px")}><Hal size={40} mood="sad" /><h3 style={css("margin:0")}>{t("You have reached the limit of your plan")}</h3></div>
-    <p className="muted" style={css("margin-bottom:10px")}>{t(message)}</p>
-    {line ? <p className="small muted num" style={css("margin-bottom:10px")}>{t(line)}</p> : null}
-    <p className="small muted" style={css("margin-bottom:16px")}>{t("Everything you already have stays, and you can still read, share and review it.")}</p>
-    {o.slides ? <p className="small" style={css("margin-bottom:16px")}><a data-act="q-slides" href="#/new" onClick={() => { closeModal(); nf.mode = "slides"; nf.err = ""; bump(); }}>{t("Make a study pack from the slides instead")}</a>{" "}<span className="muted">{t("It needs no recording and does not use your recording time.")}</span></p> : null}
-    <div style={css("display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap")}><button className="btn plain" onClick={closeModal}>{t("Not now")}</button><a className="btn primary" data-act="seeplans" href="#/settings" onClick={closeModal}>{t("See the plans")}</a></div></>);
+  openModal(() => <><h3>{t("You have reached the limit of your plan")}</h3>
+    <p className="muted">{t(message)}</p>
+    {line ? <p className="small muted num" style={{ marginTop: 8 }}>{t(line)}</p> : null}
+    <p className="small muted" style={{ marginTop: 8 }}>{t("Everything you already have stays, and you can still read, share and review it.")}</p>
+    {o.slides ? <p className="small" style={{ marginTop: 12 }}><a className="text" data-act="q-slides" href="#/new" onClick={() => { closeModal(); nf.mode = "slides"; nf.err = ""; bump(); }}>{t("Make a study pack from the slides instead")}</a>{" "}<span className="muted">{t("It needs no recording and does not use your recording time.")}</span></p> : null}
+    <div className="acts"><button className="btn plain" onClick={closeModal}>{t("Not now")}</button><a className="btn" data-act="seeplans" href="#/settings" onClick={closeModal}>{t("See the plans")}</a></div></>);
 }

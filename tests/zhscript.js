@@ -1,4 +1,5 @@
-// Adapted from tests/original/zhscript.js for the React build (see tests/harness.js). Only how the page is loaded and configured changed; the checks are as they were.
+// Adapted from tests/original/zhscript.js for the React build (see tests/harness.js), then moved to the Studio design of 2026-11-25
+// (a point is article.note with its Chinese in p.zh, Settings saves with [data-act=save-settings], the language select is in the footer).
 // 中文解釋 in Traditional or Simplified: the reader's choice, on the lecture page, in Settings and on shared pages.
 const fs = require('fs');
 const { chromium, ORIGIN, serve, setConfig } = require('./harness');   // was: playwright from /opt/npm-tools, page from argv[2]
@@ -9,32 +10,32 @@ const HANT = '機會成本是你放棄的「最好的那一個」選項的價值
 (async () => {
   const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
   fs.mkdirSync('shots6', { recursive: true });
-  const first = page => page.locator('.pt .zh').first().innerText();
-  const signIn = async (page, base) => { await page.goto(base + '#/signin'); await page.fill('input[name=code]', 'x'); await page.click('form.auth button'); await page.waitForSelector('.shell'); };
+  const first = page => page.locator('article.note p.zh').first().innerText();
+  const signIn = async (page, base) => { await page.goto(base + '#/signin'); await page.fill('input[name=code]', 'x'); await page.click('form.auth button'); await page.waitForSelector('.nav a[href="#/review"]'); };
 
   console.log('=== sample build ===');
   { const ctx = await browser.newContext({ viewport: { width: 390, height: 780 }, isMobile: true, hasTouch: true, locale: 'en-US' }); const page = await ctx.newPage(); const errs = []; page.on('pageerror', e => errs.push(e.message));
     await signIn(page, FILE); await page.goto(FILE + '#/lecture/econ-w9'); await page.waitForSelector('.tabs');
     /* 中文解釋 is on by default since the retest of 2026-11-23: turned off, the explanations and the switch go. */
     await page.locator('.tools input[name=zh]').uncheck(); await page.waitForTimeout(200);
-    check('switch is hidden while 中文解釋 is turned off', (await page.locator('.seg2').count()) === 0 && (await page.locator('.pt .zh').count()) === 0);
+    check('switch is hidden while 中文解釋 is turned off', (await page.locator('.seg2').count()) === 0 && (await page.locator('article.note p.zh').count()) === 0);
     await page.locator('.tools input[name=zh]').check(); await page.waitForTimeout(200);
     check('an English-language browser starts with Traditional', (await first(page)) === HANT && (await page.locator('.seg2 button.on').innerText()) === '繁', await first(page));
-    const all = await page.locator('.pt .zh').allInnerTexts();
+    const all = await page.locator('article.note p.zh').allInnerTexts();
     check('all 16 sample explanations convert cleanly (no Simplified-only character left)', all.length === 16 && !/[机会弃个选项价来隐读学费没赚资样响决无论么应虑门钱经较边际单额时产现术两种组横轴递内济长绝对优势题国师强调见错误贸条间换双获试类讲给与课“”]/.test(all.join('')), all.slice(0, 3));
     await page.screenshot({ path: 'shots6/m-hant.png' });
     await page.locator('.seg2 button', { hasText: '简' }).tap(); await page.waitForTimeout(300);
-    check('tapping 简 switches every explanation to Simplified', (await first(page)) === HANS && (await page.locator('.pt .zh').first().getAttribute('lang')) === 'zh-Hans');
+    check('tapping 简 switches every explanation to Simplified', (await first(page)) === HANS && (await page.locator('article.note p.zh').first().getAttribute('lang')) === 'zh-Hans');
     await page.screenshot({ path: 'shots6/m-hans.png' });
     const md = await page.evaluate(() => notesMarkdown()); check('Markdown export follows the choice', md.includes(HANS) && !md.includes(HANT));
     await page.reload(); await page.waitForSelector('.tabs'); await page.locator('.tools input[name=zh]').check(); await page.waitForTimeout(200);
     check('the choice is remembered after a reload', (await first(page)) === HANS);
     await page.goto(FILE + '#/settings'); await page.waitForSelector('select[name=zs]');
     check('Settings shows the same choice', (await page.locator('select[name=zs]').inputValue()) === 'hans'); await page.screenshot({ path: 'shots6/m-settings.png' });
-    await page.selectOption('select[name=zs]', 'hant'); await page.click('form button.btn.primary'); await page.waitForSelector('.toast');
+    await page.selectOption('select[name=zs]', 'hant'); await page.click('[data-act=save-settings]'); await page.waitForSelector('.toast');
     await page.goto(FILE + '#/lecture/econ-w9'); await page.waitForSelector('.tabs'); await page.locator('.tools input[name=zh]').check(); await page.waitForTimeout(200);
     check('changing it in Settings changes the lecture page', (await first(page)) === HANT);
-    await page.selectOption('.mtop .lang', 'zh-Hant'); await page.goto(FILE + '#/settings'); await page.waitForSelector('select[name=zs]');
+    await page.selectOption('.ft select.lang', 'zh-Hant'); await page.goto(FILE + '#/settings'); await page.waitForSelector('select[name=zs]');
     check('the Settings label has a Chinese version', (await page.locator('label.field', { has: page.locator('select[name=zs]') }).locator('span').innerText()) === '中文解釋顯示為');
     if (errs.length) check('no page errors', false, errs); await ctx.close(); }
 
@@ -69,7 +70,7 @@ const HANT = '機會成本是你放棄的「最好的那一個」選項的價值
     check('the account setting decides the starting form', (await first(page)) === '简体说明');
     await page.locator('.seg2 button', { hasText: '繁' }).click(); await page.waitForTimeout(400);
     check('switching on the lecture page saves the choice to the account', (await first(page)) === '繁體說明' && puts.length === 1 && puts[0].zhScript === 'hant' && puts[0].name === 'Jasper' && puts[0].zhDefault === true && puts[0].classLanguage === 'en', puts);
-    await page.goto(ORIGIN + '/#/settings'); await page.waitForSelector('select[name=zs]'); await page.selectOption('select[name=zs]', 'hans'); await page.click('form button.btn.primary'); await page.waitForSelector('.toast');
+    await page.goto(ORIGIN + '/#/settings'); await page.waitForSelector('select[name=zs]'); await page.selectOption('select[name=zs]', 'hans'); await page.click('[data-act=save-settings]'); await page.waitForSelector('.toast');
     check('saving Settings sends zhScript with the other fields', puts.length === 2 && puts[1].zhScript === 'hans', puts[1]); });
   await real([{ t: 10, text: 'A point', zh: '只有一種寫法', off: false, slide: null }], { classLanguage: 'en', zhDefault: true }, async page => {
     check('a backend that sends only point.zh still works: text shown, no switch', (await first(page)) === '只有一種寫法' && (await page.locator('.seg2').count()) === 0); });

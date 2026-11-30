@@ -1,24 +1,26 @@
-/* ---------- course ---------- */
-import { mins, plural } from "../lib/helpers";
-import { S, colorOf, course, nf } from "../state/app";
-import { t } from "../i18n";
-import { Hal } from "../ui/icons";
+/* ---------- course ----------
+   The Studio design of 2026-11-25 (coursePage() in its 40-ui-a.js): the course's lectures on the left; on the right the
+   exam review pack and this course's dates. Edit course (code, name, delete) is ours. */
+import { plural } from "../lib/helpers";
+import { S, course, nf } from "../state/app";
+import { loc, t } from "../i18n";
 import { Shell, Problem } from "../ui/Shell";
-import { css } from "../ui/css";
-import { statusTag } from "./Home";
+import { DatesBlock, LecRow, upcomingSorted } from "./Home";
 import { editCourseModal } from "./courseActions";
 
 export function Course({ id }: { id: string }) {
-  const c = course(id); if (!c) return <Shell active="home"><Problem title="This course does not exist" text="It may have been removed." /></Shell>;
-  const ls = S.lectures.filter(l => l.course === id);
+  const c = course(id); if (!c) return <Shell active="courses"><Problem title="This course does not exist" text="It may have been removed." /></Shell>;
+  const ls = S.lectures.filter(l => l.course === id), dates = upcomingSorted().filter(u => u.course === c.code), here = () => { nf.courseId = c.id; };
   return <Shell active={id}>
-    <div className="crumb"><a href="#/home">{t("Home")}</a>{t(" / ") + c.code}</div>
-    <div className="page-h"><div className="hello"><i className="cdot" style={css(`background:${colorOf(c)};width:44px;height:44px;border-radius:12px`)}></i><div><h1>{c.code}</h1><p className="muted" style={css("margin-top:4px")} data-notr="">{c.name}</p></div></div><div style={css("display:flex;gap:10px;flex-wrap:wrap")}><button className="btn plain" onClick={() => editCourseModal(c.id)}>{t("Edit course")}</button><a className="btn primary" href="#/new" onClick={() => { nf.courseId = c.id; }}>{t("New lecture")}</a></div></div>
-    {ls.length ? <><div style={css("padding:18px 20px;margin-bottom:20px;display:flex;gap:16px;align-items:center;flex-wrap:wrap;background:var(--yellow-soft);border:2px solid var(--ink);border-radius:var(--r-lg)")}>
-      <Hal size={44} mood="wow" /><div className="grow" style={css("min-width:220px")}><b style={css("color:var(--ink);font-size:18px")}>{t("Exam review pack")}</b><div className="small">{t("All " + plural(ls.length, "lecture") + " in one revision sheet and a mock exam, weighted towards what the lecturer flagged.")}</div></div>
-      <a className="btn dark" href={"#/pack/" + encodeURIComponent(c.id)}>{t("Open review pack")}</a></div>
-      <div className="card"><ul className="list">
-        {ls.map(l => <li key={l.id}><span className="tag grey num">{t(l.week ? "Week " + l.week : l.date)}</span><div className="grow"><a className="t" data-notr="" href={"#/lecture/" + encodeURIComponent(l.id)}>{l.title}</a><div className="small muted">{t(l.date)}</div></div>{statusTag(l) || <span className="small muted num">{l.duration ? t(mins(l.duration)) : ""}</span>}</li>)}
-      </ul></div></> : <div className="card" style={css("padding:28px;text-align:center")}><Hal size={52} /><h3 style={css("margin:12px 0 8px")}>{t("No lectures in " + c.code + " yet")}</h3><a className="btn primary" href="#/new" onClick={() => { nf.courseId = c.id; }}>{t("Add the first one")}</a></div>}
+    <div className="workspacehead"><div><span className="meta" data-notr=""><a href="#/courses">Courses</a>{"　/　Course notebook"}</span><h1 data-notr="">{c.code}</h1>{c.name ? <p className="sub" data-notr="">{c.name}</p> : null}</div>
+      <div className="row"><button className="btn light" data-act="editcourse" onClick={() => editCourseModal(c.id)}>{t("Edit course")}</button><a className="btn hot" href="#/new" onClick={here}>{t("＋ New lecture")}</a></div></div>
+    <div className="twocol">
+      <section className="sectionline"><h2>{t("Lectures")}</h2><div className="list">{ls.length ? ls.map(l => <LecRow key={l.id} l={l} noCode />)
+        : <div className="empty"><p>{t("No lectures in " + c.code + " yet")}</p><div className="brow"><a className="btn" href="#/new" onClick={here}>{t("Add the first one")}</a></div></div>}</div></section>
+      <aside className="stack">
+        {ls.length ? <div className="sheet"><span className="meta" data-notr="">Exam review</span><h2 style={{ margin: "12px 0 0" }}>{t("Exam review pack")}</h2><p>{loc("All " + plural(ls.length, "lecture") + " in one revision sheet and a mock exam, weighted towards what the lecturer flagged.", "把全部 " + ls.length + " 堂課整合成一份溫習提綱和一份模擬測驗，側重老師強調過的內容。")}</p><div className="row"><a className="text" href={"#/pack/" + encodeURIComponent(c.id)}>{t("Open the review pack →")}</a></div></div> : null}
+        <DatesBlock list={dates} />
+      </aside>
+    </div>
   </Shell>;
 }

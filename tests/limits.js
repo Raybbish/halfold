@@ -1,11 +1,12 @@
 // A limit of the plan (test of halfold.app, 2026-11-18; billing by weekly free time since 2026-11-29): a new lecture with
 // the week's free recording time used up (the server answers 402 with a reason; 429 weekly_cap on paid plans) opens a
-// window that explains it and offers the plans, instead of a notice that is gone in a few seconds. The server sends no
-// count of lectures this month any more, and review packs are not limited. In Chinese the window's title is translated
-// and the server's new sentences stay as sent (the plan page of the next front-end change translates them). The plan
-// cards (GET /plans: Free and Semester pass, server/src/billing.ts plans()) in the reader's language where the app knows
-// the words. The answers are the server's (server/test/billing.test.ts). Real-backend mode (fake API by request
-// interception), built app only.
+// window that explains it and offers the plans (.acts: "Not now", a.btn[data-act=seeplans] "See the plans"), instead of
+// a notice that is gone in a few seconds. The server sends no count of lectures this month any more, and review packs are
+// not limited: Home (p.lede), New lecture (the card beside the form, aside .sheet) and Settings show only the recording
+// minutes. In Chinese the window's title is translated and the server's new sentences stay as sent (the plan page of the
+// next front-end change translates them). The plan cards (GET /plans: Free and Semester pass, server/src/billing.ts
+// plans(); .plans .plan in Settings) in the reader's language where the app knows the words. The answers are the server's
+// (server/test/billing.test.ts). Real-backend mode (fake API by request interception), built app only.
 const { chromium, ORIGIN, serve, setConfig } = require('./harness');
 const results = [];
 const check = (name, ok, detail) => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok || detail === undefined ? '' : '  -> ' + JSON.stringify(detail)}`); };
@@ -41,66 +42,72 @@ const PLANS = { current: 'free', plans: [
       return j({ message: 'Not found' }, 404);
     });
     const page = await ctx.newPage(); page.on('pageerror', e => errs.push(e.message));
-    await page.goto(ORIGIN + '/#/signin'); await page.fill('input[name=code]', 'abc'); await page.click('form.auth button'); await page.waitForSelector('.shell');
+    await page.goto(ORIGIN + '/#/signin'); await page.fill('input[name=code]', 'abc'); await page.click('form.auth button'); await page.waitForSelector('.nav a[href="#/review"]');
     try { await fn(page, be); } finally { await ctx.close(); }
   }
-  /* The limit window (not the "building your review pack" one that comes first): its title in English or Chinese. */
+  // The card beside the New lecture form: what the chosen way does, and the usage.
+  const aside = async page => { await page.waitForSelector('#main aside .sheet'); return (await page.locator('#main aside .sheet').innerText()).replace(/\s+/g, ' '); };
+  /* The limit window: its title in English or Chinese. */
   const win = async page => { await page.waitForFunction(() => /limit of your plan|上限/.test((document.querySelector('#overlay h3') || {}).textContent || ''), null, { timeout: 5000 }).catch(() => {});
     return (await page.locator('#overlay').innerText().catch(() => '')).replace(/\s+/g, ' ').trim(); };
 
   await open(async (page, be) => {
-    await page.goto(ORIGIN + '/#/new'); await page.waitForSelector('.page-h');
-    const head = (await page.locator('.page-h').innerText()).replace(/\s+/g, ' ');
+    await page.goto(ORIGIN + '/#/new');
+    const head = await aside(page);
     check('New lecture shows the recording minutes and no count of lectures this month', head.includes('10 of 1440 recording minutes used today') && !head.includes('lectures used this month'), head);
-    await page.click('.choice button:has-text("Video link")'); await page.fill('input[type=url]', 'https://example.com/lecture.mp4'); await page.click('form.card button.btn.blue');
+    await page.click('.modes button.mode[data-act=mode-link]'); await page.fill('input[type=url]', 'https://example.com/lecture.mp4'); await page.click('form.form [data-act=submit-new]');
     const w = await win(page);
     check('a new lecture with the week\'s free time used up opens a window: the plan limit, the server\'s sentence, a study pack instead, and what stays', w.includes('You have reached the limit of your plan') && w.includes(FREE.message)
       && w.includes('Make a study pack from the slides instead') && w.includes('Everything you already have stays') && !w.includes('lectures used this month') && be.posts.length === 1, w);
-    check('no red notice under the form, and the button works again', (await page.locator('form.card .err').count()) === 0 && !(await page.locator('form.card button.btn.blue').isDisabled()));
-    await page.click('#overlay a:text-is("See the plans")'); await page.waitForSelector('.shell');
-    check('See the plans closes the window and opens Settings', page.url().endsWith('#/settings') && (await page.locator('#overlay h3').count()) === 0, page.url());
-    const settings = (await page.locator('.main').innerText()).replace(/\s+/g, ' ');
+    check('no red notice under the form, and the button works again', (await page.locator('form.form .err').count()) === 0 && !(await page.locator('form.form [data-act=submit-new]').isDisabled()));
+    const acts = await page.locator('#overlay .acts').innerText().catch(() => '');
+    await page.click('#overlay .acts a.btn[data-act=seeplans]'); await page.waitForSelector('.nav a[href="#/settings"][aria-current=page]');
+    check('See the plans closes the window and opens Settings', /Not now\s+See the plans/.test(acts) && page.url().endsWith('#/settings') && (await page.locator('#overlay h3').count()) === 0, { url: page.url(), acts });
+    const settings = (await page.locator('#main').innerText()).replace(/\s+/g, ' ');
     check('Settings shows the recording minutes and no count of lectures this month', settings.includes('10 of 1440 recording minutes used today') && !settings.includes('lectures used this month'), settings.slice(0, 300));
   });
 
   await open(async page => {
-    await page.goto(ORIGIN + '/#/home'); await page.click('.rec-btn');
+    await page.goto(ORIGIN + '/#/home'); await page.waitForSelector('#main .workspacehead');
+    const lede = (await page.locator('#main p.lede').innerText().catch(() => '')).replace(/\s+/g, ' ');
+    check('Home shows the recording minutes under its head and no count of lectures this month', lede.includes('10 of 1440 recording minutes used today') && !lede.includes('lectures used this month'), lede);
+    await page.click('button[data-act=quick]');
     const w = await win(page);
-    check('Record on Home over the limit opens the same window', w.includes('You have reached the limit of your plan') && w.includes(FREE.message) && page.url().endsWith('#/home'), w);
+    check('Record now on Home over the limit opens the same window, offering a study pack from the slides instead', w.includes('You have reached the limit of your plan') && w.includes(FREE.message) && (await page.locator('#overlay [data-act=q-slides]').count()) === 1 && page.url().endsWith('#/home'), w);
     await page.click('#overlay button:text-is("Not now")'); await page.waitForTimeout(200);
     check('Not now closes it', (await page.locator('#overlay h3').count()) === 0);
-    await page.goto(ORIGIN + '/#/pack/c1'); await page.waitForSelector('.main .card button.btn.primary'); await page.click('.main .card button.btn.primary');
-    await page.waitForSelector('text=Hal is building your review pack', { timeout: 5000 }).catch(() => {});
-    const p = (await page.locator('.main').innerText()).replace(/\s+/g, ' ');
-    check('a review pack is not limited: it is being made, no window', p.includes('Hal is building your review pack') && (await page.locator('#overlay h3').count()) === 0, p.slice(0, 300));
+    await page.goto(ORIGIN + '/#/pack/c1'); await page.waitForSelector('[data-act=makepack]'); await page.click('[data-act=makepack]');
+    await page.waitForSelector('text=Halfold is building your review pack', { timeout: 5000 }).catch(() => {});
+    const p = (await page.locator('#main').innerText()).replace(/\s+/g, ' ');
+    check('a review pack is not limited: it is being made, no window', p.includes('Halfold is building your review pack') && (await page.locator('#overlay h3').count()) === 0, p.slice(0, 300));
   });
 
   await open(async page => {
-    await page.goto(ORIGIN + '/#/home'); await page.click('.rec-btn');
+    await page.goto(ORIGIN + '/#/home'); await page.waitForSelector('#main .workspacehead'); await page.click('button[data-act=quick]');
     const w = await win(page);
     check('pay as you go with the balance and the free time used up (402 balance_empty): the same window with the server\'s sentence', w.includes('You have reached the limit of your plan') && w.includes(BALANCE.message), w);
   }, { refused: BALANCE });
 
   await open(async page => {
     await page.evaluate(() => window.__sidenote.setLang('zh-Hant'));
-    await page.goto(ORIGIN + '/#/new'); await page.waitForSelector('.page-h');
-    const head = await page.locator('.page-h').innerText();
-    await page.click('.choice button:nth-child(3)'); await page.fill('input[type=url]', 'https://example.com/lecture.mp4'); await page.click('form.card button.btn.blue');
+    await page.goto(ORIGIN + '/#/new');
+    const head = await aside(page);
+    await page.click('.modes button.mode[data-act=mode-link]'); await page.fill('input[type=url]', 'https://example.com/lecture.mp4'); await page.click('form.form [data-act=submit-new]');
     const w = await win(page);
     check('in Chinese: the minutes and the title translated, the server\'s new sentence as sent', head.includes('今天已用 10／1440 分鐘錄音時間') && !head.includes('堂課') && w.includes('已達到方案上限')
-      && w.includes(FREE.message) && w.includes('查看方案'), { head, w });
-    await page.click('#overlay button:text-is("暫時不要")');
+      && w.includes(FREE.message) && w.includes('查看方案') && w.includes('先不用'), { head, w });
+    await page.click('#overlay .acts button:text-is("先不用")');
     await page.evaluate(() => window.__sidenote.setLang('zh-Hans'));
-    await page.goto(ORIGIN + '/#/home'); await page.click('.rec-btn');
+    await page.goto(ORIGIN + '/#/home'); await page.waitForSelector('#main .workspacehead'); await page.click('button[data-act=quick]');
     const p = await win(page);
-    check('in Simplified: the same window from Record on Home', p.includes('已达到套餐上限') && p.includes(FREE.message), p);
+    check('in Simplified: the same window from Record now on Home', p.includes('已达到套餐上限') && p.includes(FREE.message), p);
   });
 
-  const cards = page => page.locator('.plan').evaluateAll(xs => xs.map(x => x.innerText.replace(/\s+/g, ' ').trim()));
+  const cards = page => page.locator('.plans .plan').evaluateAll(xs => xs.map(x => x.innerText.replace(/\s+/g, ' ').trim()));
   await open(async page => {
-    await page.goto(ORIGIN + '/#/settings'); await page.waitForSelector('.plan');
+    await page.goto(ORIGIN + '/#/settings'); await page.waitForSelector('.plans .plan');
     const en = await cards(page);
-    await page.click('.plan:nth-child(2) button:text-is("Choose this plan")');
+    await page.click('.plans .plan:nth-child(2) button:text-is("Choose this plan")');
     await page.waitForFunction(t => [...document.querySelectorAll('.toast')].some(x => x.textContent.includes(t)), NOT_ON_SALE, { timeout: 5000 }).catch(() => {});
     const notice = await page.locator('.toast').last().innerText().catch(() => '');
     check('choosing the semester pass before it is on sale: the server\'s sentence in a notice, no window', notice.includes(NOT_ON_SALE) && (await page.locator('#overlay h3').count()) === 0, notice);
