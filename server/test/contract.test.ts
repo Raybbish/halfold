@@ -1,5 +1,5 @@
 /* Every phase 1 reply against the shapes of src/types.ts (via the zod schemas in src/shapes.ts), and the shared rules:
-   errors are {message}, 401 for a missing or wrong token, someone else's lecture does not exist. */
+   errors are {message} (with a reason when a lecture is refused for its recording time), 401 for a missing or wrong token, someone else's lecture does not exist. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CourseSchema, ErrorReplySchema, HomeSchema, LectureReplySchema, LectureSchema, SessionReplySchema, StatusReplySchema } from "../src/shapes";
@@ -37,7 +37,8 @@ test("GET /home matches the Home shape, empty and with a lecture", async t => {
   const token = await s.signIn();
   const empty = HomeSchema.parse((await s.call("GET", "/home", { token })).body);
   assert.deepEqual(empty.courses, []); assert.deepEqual(empty.lectures, []);
-  assert.deepEqual(empty.usage, { minutesToday: 0, minutesLimit: 240 });
+  assert.deepEqual(empty.usage, { minutesToday: 0, minutesLimit: 1440 });
+  assert.equal(empty.billing!.plan, "free");
   assert.match(empty.today!, /^\d{4}-\d{2}-\d{2}$/);
   assert.deepEqual(empty.settings, { classLanguage: "en", zhDefault: true });   // 中文解釋 on by default
 
@@ -89,14 +90,17 @@ test("POST /lectures: an upload lecture, a live one; LIVE_RECORDING=off and link
   assert.equal(theirs.status, 404); isError(theirs);
 });
 
-test("POST /lectures: the daily limit refuses live recording with a message, and does not apply to uploads", async t => {
-  const s = setup({ plans: p => { p.plans[0].dailyLiveMinutes = 0; } }); t.after(() => s.close());
+test("POST /lectures: no free recording time left is a 402 with a message and a reason, for live recording and uploads; slides alone are not refused", async t => {
+  const s = setup({ plans: p => { p.free.weeklyHours = 0; } }); t.after(() => s.close());
   const token = await s.signIn();
   const course = (await s.call("POST", "/courses", { token, json: { code: "ECON 1001", name: "" } })).body;
-  const r = await s.call("POST", "/lectures", { token, json: { courseId: course.id, title: "Live", language: "en", source: "tab" } });
-  assert.equal(r.status, 429);
-  assert.equal(isError(r).message, "You have used today's recording minutes. Upload a recording instead, or come back tomorrow.");
-  assert.equal((await s.call("POST", "/lectures", { token, json: { courseId: course.id, title: "Up", language: "en", source: "upload" } })).status, 200);
+  for (const source of ["tab", "upload"]) {
+    const r = await s.call("POST", "/lectures", { token, json: { courseId: course.id, title: "Live", language: "en", source } });
+    assert.equal(r.status, 402);
+    assert.equal(isError(r).reason, "free_quota"); assert.match(isError(r).message, /^You have used this week's free recording time/);
+  }
+  assert.equal((await s.call("POST", "/lectures", { token, json: { courseId: course.id, title: "Deck", language: "en", source: "slides" } })).status, 200);
+  assert.throws(() => ErrorReplySchema.parse({ message: "x", reason: "payment_due" }), "only the reasons this server sends");
 });
 
 test("lecture endpoints: status, finish, retry, get and delete match their shapes", async t => {

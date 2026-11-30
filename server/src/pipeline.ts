@@ -24,10 +24,15 @@ import { promptDate } from "./time";
 import { LinkError, STUDENT_MESSAGE, type LinkDownloader } from "./links/ytdlp";
 import { matchKey, sameLength, SameRecording } from "./dedupe";
 
+/* What a lecture's recording uses (billing.ts): counted once its length is known, again whenever it is read again;
+   no longer counted when the lecture fails; noted when its notes are saved. */
+export interface Meter { counted(lectureId: string): void; failed(lectureId: string): void; noted(lectureId: string): void }
+
 export interface PipelineDeps {
   config: Config; store: Store; files: FileStore; media: Media; stt: Transcriber; notes: NotesWriter;
   slides?: (file: string) => Promise<{ n: number; text: string }[]>;
   links?: LinkDownloader | null;
+  meter?: Meter;
 }
 
 const AUDIO = "audio.m4a";
@@ -106,6 +111,7 @@ export class Pipeline implements Jobs {
     console.error(`[pipeline] ${id} failed: ${msg}`);
     /* A link that could not be used: the student is told why (lecture.error), since trying again may not help. */
     this.d.store.setFailed(id, msg, e instanceof LinkError ? STUDENT_MESSAGE[e.kind] : null);
+    this.d.meter?.failed(id);
   }
 
   private async run(id: string, signal: AbortSignal) {
@@ -151,6 +157,9 @@ export class Pipeline implements Jobs {
     const info = await media.probe(audio);
     if (!info || !info.hasAudio || info.duration <= 0) throw new Error("the converted audio could not be read");
     store.setDuration(id, info.duration);
+    /* The recording counts from here (its real length), before the transcript: what it uses does not depend on how
+       long the notes take, and a lecture of the same recording waiting below is counted as its own. */
+    this.d.meter?.counted(id);
     this.check(id, signal);
 
     /* The same recording as another lecture's (dedupe.ts): while that one is being transcribed, this one waits for it,
@@ -198,6 +207,7 @@ export class Pipeline implements Jobs {
       if (!original || original.zh !== zh) continue;
       this.check(id, signal);
       store.saveNotes(id, original.detail, original.dated, original.title, { original, notesFrom: from.id });
+      this.d.meter?.noted(id);
       return this.afterNotes(l, signal);
     }
     const course = store.course(l.user_id, l.course_id);
@@ -227,6 +237,7 @@ export class Pipeline implements Jobs {
     this.check(id, signal);
     const { detail, dated, title } = detailOut;
     store.saveNotes(id, detail, dated, title, { original: l.content_key && !slidePages.length ? { detail, dated, title, zh } : null });
+    this.d.meter?.noted(id);
     await this.afterNotes(l, signal);
   }
 
@@ -324,6 +335,7 @@ export class Pipeline implements Jobs {
     if (!out) throw new Error("the notes model did not write a usable study pack: " + problem);
     this.check(id, signal);
     store.saveNotes(id, out.detail, [], out.title);
+    this.d.meter?.noted(id);
     /* With R2 set, the deck moves there now, as a lecture's files do once its notes are written (afterNotes); it comes
        back (files.fetch) when a recording turns the pack into a lecture. */
     await this.archive(id, signal);

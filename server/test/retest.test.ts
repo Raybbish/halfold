@@ -17,7 +17,7 @@ const home = async (s: TestServer, token: string) => HomeSchema.parse((await s.c
 const send = (s: TestServer, token: string, id: string, seq: number, seconds: number) =>
   s.call("POST", `/lectures/${id}/chunks`, { token, body: chunkForm(fakeChunk(seconds), seq) });
 
-test("a live recording whose notes fail is not counted in today's recording minutes or the month's lectures; Try again counts it again", async t => {
+test("a live recording whose notes fail is not counted in today's recording minutes or the week's free time; Try again counts it again", async t => {
   const s = setup({ realPlans: true }); s.stt.words = LIVE_WORDS; t.after(() => s.close());
   const token = await s.signIn(), id = await liveLecture(s, token);
   assert.equal((await send(s, token, id, 0, 600)).status, 200);
@@ -27,15 +27,15 @@ test("a live recording whose notes fail is not counted in today's recording minu
   s.notes.replies = [new Error("deepseek replied 500: busy"), new Error("deepseek replied 500: busy")];
   await s.call("POST", `/lectures/${id}/finish`, { token, json: { duration: 1200 } }); await s.pipeline.idle();
   assert.equal(s.store.lecture(id)!.status, "failed");
-  const failed = (await home(s, token)).usage!;
-  assert.deepEqual([failed.minutesToday, failed.lecturesThisMonth], [0, 0], "the failed recording does not count");
+  const failed = await home(s, token);
+  assert.deepEqual([failed.usage!.minutesToday, failed.billing!.free.leftSeconds], [0, 5400], "the failed recording does not count");
 
   s.notes.replies = [];
   assert.equal((await s.call("POST", `/lectures/${id}/retry`, { token })).status, 200);
   await s.pipeline.idle();
   assert.equal(s.store.lecture(id)!.status, "ready");
-  const ready = (await home(s, token)).usage!;
-  assert.deepEqual([ready.minutesToday, ready.lecturesThisMonth], [20, 1], "notes written: it counts");
+  const ready = await home(s, token);
+  assert.deepEqual([ready.usage!.minutesToday, ready.billing!.free.leftSeconds], [20, 4200], "notes written: it counts");
 });
 
 test("Chinese explanations: the model is asked for both scripts, Simplified in mainland usage; each form is kept as written", () => {

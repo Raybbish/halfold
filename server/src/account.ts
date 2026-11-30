@@ -1,5 +1,6 @@
-/* Phase 4: the student's settings, plans and payment (reference/INTEGRATION.md sections 2 and 3.4, API-CHANGES.md
-   section 8), and Stripe's webhook. The logic of plans is in billing.ts, signing in in login.ts. Paths are under /api. */
+/* Phase 4: the student's settings, plans and payment: the semester pass, pay as you go and its top ups
+   (reference/INTEGRATION.md sections 2 and 3.4, API-CHANGES.md sections 8 and 19), and Stripe's webhook. The logic of
+   billing is in billing.ts, signing in in login.ts. Paths are under /api. */
 import { Hono, type Context } from "hono";
 import type { Plans, UrlReply } from "../../src/types";
 import { CLASS_LANGUAGES } from "./config";
@@ -31,20 +32,43 @@ export function accountRoutes(deps: Deps) {
     return c.body(null, 204);
   });
 
+  /* The two cards of the settings page (Free, Semester pass), kept until the front end has the plan page. */
   r.get("/plans", async c => {
     const user = c.get("user");
     await billing.refresh(user.id);
     return c.json<Plans>(billing.plans(user.id));
   });
 
-  /* {planId} -> {url}: Stripe Checkout, to pay once for a pass. url null: payments are not set up on this server; the
-     front end says checkout is not connected yet. */
+  /* {planId: "term"} -> {url}: Stripe Checkout, to pay once for the semester pass, and back to the settings page
+     (billing.ts PAID_RETURN; #/plan once the front end has it). url is null when payments are not set up (the front end
+     says so). Every other planId is not a plan (the old passes are gone). */
   r.post("/checkout", async c => {
-    const user = c.get("user"), planId = str((await jsonBody(c)).planId);
+    const planId = str((await jsonBody(c)).planId);
     if (!planId) fail(400, "Choose a plan.");
-    await billing.refresh(user.id);
-    return c.json<UrlReply>({ url: await billing.checkout(store.user(user.id)!, planId, webBase(c, deps)) });
+    if (planId === "term") return c.json<UrlReply>({ url: await billing.buyTerm(store.user(c.get("user").id)!, webBase(c, deps)) });
+    return fail(404, "This plan does not exist. Reload the page to see the plans.");
   });
+
+  /* Pay as you go, from a balance added first (billing.ts setPayg, topUp). {method: "balance"} (or no method) turns it
+     on -> {url: null}: nothing to pay until money is added. Any other method ("card") is 400: no card is kept. */
+  r.post("/billing/payg", async c => {
+    billing.setPayg(c.get("user").id, true, (await jsonBody(c)).method);
+    return c.json<UrlReply>({ url: null });
+  });
+  /* Off: the balance stays for later; the student is back on the free plan (or stays on a semester pass). */
+  r.delete("/billing/payg", c => {
+    billing.setPayg(c.get("user").id, false);
+    return c.body(null, 204);
+  });
+  /* {amount}: whole currency units, plans.json payg.minTopUp to maxTopUp -> {url}: Stripe Checkout, and back to the
+     settings page (PAID_RETURN). url is null when payments are not set up. The balance grows when Stripe says it is paid. */
+  r.post("/billing/topup", async c => {
+    const amount = (await jsonBody(c)).amount;
+    return c.json<UrlReply>({ url: await billing.topUp(store.user(c.get("user").id)!, amount, webBase(c, deps)) });
+  });
+
+  /* {code}: a promo code, after signing up, for the first days of an account (promo.ts usePromo) -> {billing}. */
+  r.post("/billing/promo", async c => c.json({ billing: billing.applyPromo(c.get("user").id, (await jsonBody(c)).code) }));
 
   return r;
 }

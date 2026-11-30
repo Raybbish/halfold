@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { createHash, randomBytes } from "node:crypto";
 import type { Alert, Detail, Line, LectureStatus, Mark, MarkKind, ReviewCard, Source } from "../../src/types";
 import type { ClassLanguage } from "./config";
+import type { Covered } from "./meter";
 import { mixQuiz } from "./notes/mix";
 import { slideLabels } from "./notes/normalize";
 import { giveIds, publicPoint } from "./notes/edits";
@@ -30,15 +31,24 @@ export interface ProfileRow {
 export interface ConsentRow { id: number; user_id: string; kind: "marketing" | "survey"; given: number; wording: string; source: string; created_at: string }
 export type ProfileFields = Partial<Pick<ProfileRow, "school" | "major" | "year_of_study" | "grad_year" | "origin">>;
 export interface LoginCodeRow { email: string; code_hash: string; expires_at: string; tries: number; created_at: string }
-/* The student's paid time: passes bought (and days given by hand: npm run plan -- give) add up in one row. plan: the
-   plan id in plans.json; card: the pass last bought, the card shown as "Your plan" (null: days given by hand). */
-export interface PassRow { user_id: string; plan: string; until: string; updated_at: string; card: string | null }
-/* A Stripe Checkout the student was sent to. card: the pass they chose; plan and days: what it gives, fixed when the
-   Checkout is made. status open, complete, expired or failed. payment_intent: the payment, once complete (a refund names
-   it). returned: the share of the payment given back so far (refunds, a dispute lost), 0 to 1; its days are taken off. */
+/* A Stripe Checkout the student was sent to. kind: what it buys ("term", "topup") and amount: its price in cents, fixed
+   when the Checkout is made, so a price changed in plans.json since does not change it. Checkouts from before
+   2026-11-29 have neither: card, plan and days say which pass they bought. status open, complete, expired or failed.
+   payment_intent: the payment, once complete (a refund names it). returned: the share of the payment given back so far
+   (refunds, a dispute lost), 0 to 1. */
 export interface CheckoutRow {
   id: string; user_id: string; card: string; mode: string; status: string; created_at: string; done_at: string | null;
-  plan: string | null; days: number | null; payment_intent: string | null; returned: number;
+  plan: string | null; days: number | null; payment_intent: string | null; returned: number; kind: string | null; amount: number | null;
+}
+export interface UsageRow {
+  lecture_id: string; user_id: string; course_id: string; media_at: string; week: string; month: string;
+  seconds: number; free_seconds: number; bonus_seconds: number; debt_seconds: number; paid_seconds: number;
+  covered: Covered; amount_cents: number; updated_at: string;
+}
+export interface BillingStateRow {
+  user_id: string; payg_on: number; payg_since: string | null; payg_off_at: string | null;
+  term_until: string | null; term_checkout: string | null; promo_used: string | null; referral_code: string | null;
+  referred_by: string | null; referral_rewarded: number;
 }
 export interface CourseRow { id: string; user_id: string; code: string; name: string; color: string | null; created_at: string }
 export interface LectureRow {
@@ -46,7 +56,8 @@ export interface LectureRow {
   duration: number | null; client_duration: number | null; recording_file: string | null; has_slides: number; error: string | null;
   created_at: string; finished_at: string | null;
   /* Live recordings (phase 2). live_from: where the next live transcription round starts, in seconds. live_audio: seconds
-     of audio received so far. live_limit: 0, 1 = warned that today's minutes are nearly used, 2 = no more audio taken.
+     of audio received so far. live_limit: 0; 1 = warned that the student's recording time is nearly used (billing.ts
+     liveLeft); 2 = no more audio taken (the recording reached MAX_UPLOAD_MB); 3 = told the time is used up, audio still taken.
      chunk_bytes: bytes of audio received. audio_expired: the recording was deleted after AUDIO_KEEP_DAYS. */
   live_from: number; live_audio: number; live_limit: number; chunk_bytes: number; audio_expired: number;
   live_held: string | null;   // JSON words of a sentence not finished at the end of the last round (live/windows.ts holdUnfinished)
@@ -58,6 +69,7 @@ export interface LectureRow {
   /* Video links. link: what the student pasted (source "link"). public_error: why the lecture failed, in a sentence for
      the student, when that is known (a download that failed); error keeps the details for the log. */
   link: string | null; public_error: string | null;
+  media_at?: string | null;   // when the media was made; decides which week the lecture counts in
   /* auto_title: 1 while the title is the dated one the front end filled in (createLecture autoTitle) and nobody renamed
      the lecture; the notes then give it the title the model wrote (saveNotes). */
   auto_title: number;
@@ -141,6 +153,8 @@ CREATE TABLE IF NOT EXISTS login_codes (
   email TEXT PRIMARY KEY, code_hash TEXT NOT NULL, expires_at TEXT NOT NULL, tries INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS code_sends (email TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS code_sends_at ON code_sends(created_at);
+/* passes and quota: the plans of before 2026-11-29 (monthly limits, passes). Kept in old databases and no longer written;
+   only passes.until is read, the day an old pass holder's recordings are kept from (oldPassUntil, audio.ts keptUntil). */
 CREATE TABLE IF NOT EXISTS passes (
   user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, plan TEXT NOT NULL, until TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS checkouts (
@@ -175,6 +189,26 @@ CREATE TABLE IF NOT EXISTS costs (
   id INTEGER PRIMARY KEY AUTOINCREMENT, lecture_id TEXT NOT NULL, user_id TEXT, stage TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL,
   audio_seconds REAL, input_tokens INTEGER, cached_input_tokens INTEGER, output_tokens INTEGER, reasoning_tokens INTEGER, usd REAL,
   meta_json TEXT, created_at TEXT NOT NULL);
+/* Billing ledger. usage has no foreign key on purpose: what a lecture used is kept after the lecture is deleted. */
+CREATE TABLE IF NOT EXISTS usage (
+  lecture_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, course_id TEXT NOT NULL, media_at TEXT NOT NULL, week TEXT NOT NULL, month TEXT NOT NULL,
+  seconds REAL NOT NULL, free_seconds REAL NOT NULL, bonus_seconds REAL NOT NULL, debt_seconds REAL NOT NULL, paid_seconds REAL NOT NULL,
+  covered TEXT NOT NULL, amount_cents INTEGER NOT NULL, updated_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS usage_week ON usage(user_id, week);
+CREATE INDEX IF NOT EXISTS usage_month ON usage(user_id, month);
+CREATE TABLE IF NOT EXISTS money (
+  id INTEGER PRIMARY KEY, user_id TEXT NOT NULL, at TEXT NOT NULL, kind TEXT NOT NULL, cents INTEGER NOT NULL, ref TEXT, note TEXT);
+CREATE INDEX IF NOT EXISTS money_user ON money(user_id);
+CREATE UNIQUE INDEX IF NOT EXISTS money_lecture ON money(ref) WHERE kind = 'lecture';
+CREATE TABLE IF NOT EXISTS bonus (
+  user_id TEXT NOT NULL, seconds INTEGER NOT NULL, source TEXT NOT NULL, at TEXT NOT NULL, UNIQUE (user_id, source));
+CREATE TABLE IF NOT EXISTS billing_state (
+  user_id TEXT PRIMARY KEY, payg_on INTEGER NOT NULL DEFAULT 0, payg_since TEXT, payg_off_at TEXT, term_until TEXT, term_checkout TEXT,
+  promo_used TEXT, referral_code TEXT UNIQUE, referred_by TEXT, referral_rewarded INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS promo_codes (
+  code TEXT PRIMARY KEY, seconds INTEGER NOT NULL, until TEXT, max_uses INTEGER, uses INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS class_readers (
+  course_id TEXT NOT NULL, reader_id TEXT NOT NULL, semester TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (course_id, reader_id, semester));
 CREATE TABLE IF NOT EXISTS class_recordings (
   lecture_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, class_id TEXT NOT NULL, match_on TEXT, reused TEXT NOT NULL, created_at TEXT NOT NULL);
 `;
@@ -198,7 +232,9 @@ const ADDED: [string, string, string][] = [
   ["profiles", "saved_at", "TEXT"], ["profiles", "skipped_at", "TEXT"],   // a database made with the first version of PR 22 (never deployed)
   /* One-time payments and refunds (2026-11-24). */
   ["passes", "card", "TEXT"], ["checkouts", "plan", "TEXT"], ["checkouts", "days", "INTEGER"], ["checkouts", "payment_intent", "TEXT"],
-  ["checkouts", "returned", "REAL NOT NULL DEFAULT 0"]
+  ["checkouts", "returned", "REAL NOT NULL DEFAULT 0"],
+  /* Billing by weekly free time and prepaid hours. media_at: when the lecture's media was made (decides its week). */
+  ["lectures", "media_at", "TEXT"], ["checkouts", "kind", "TEXT"], ["checkouts", "amount", "INTEGER"]
 ];
 
 /* gap: the stretch [from, to] this round skipped to catch up after an outage (live/transcriber.ts CATCH_UP_WINDOW). */
@@ -234,9 +270,100 @@ export class Store {
     this.db.exec("CREATE INDEX IF NOT EXISTS checkouts_payment ON checkouts(payment_intent)");
   }
   close() { this.db.close(); }
+
+  /* ---- Billing ledger ---- */
+  usage(lectureId: string) { return this.db.prepare("SELECT * FROM usage WHERE lecture_id = ?").get(lectureId) as UsageRow | undefined; }
+  /* One row per lecture; the charge in money is rewritten with it so the balance always follows what usage says. */
+  putUsage(u: UsageRow) {
+    this.tx(() => {
+      this.db.prepare(`INSERT OR REPLACE INTO usage (lecture_id, user_id, course_id, media_at, week, month, seconds, free_seconds, bonus_seconds, debt_seconds, paid_seconds, covered, amount_cents, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(u.lecture_id, u.user_id, u.course_id, u.media_at, u.week, u.month, u.seconds, u.free_seconds, u.bonus_seconds, u.debt_seconds, u.paid_seconds, u.covered, u.amount_cents, u.updated_at);
+      this.db.prepare("DELETE FROM money WHERE kind = 'lecture' AND ref = ?").run(u.lecture_id);
+      if (u.amount_cents !== 0) this.db.prepare("INSERT INTO money (user_id, at, kind, cents, ref) VALUES (?, ?, 'lecture', ?, ?)").run(u.user_id, now(), -u.amount_cents, u.lecture_id);
+    });
+  }
+  dropUsage(lectureId: string) {
+    this.tx(() => {
+      this.db.prepare("DELETE FROM usage WHERE lecture_id = ?").run(lectureId);
+      this.db.prepare("DELETE FROM money WHERE kind = 'lecture' AND ref = ?").run(lectureId);
+    });
+  }
+  /* ---- Classmates who read shared notes (billing classFree) ---- */
+  /* A reader counts once per course and semester (semester: that semester's last day, plans.json term.ends): a classmate who
+     comes back next semester counts again then. The first visit of the semester stays. */
+  /* False when this reader was counted already this semester. */
+  addReader(courseId: string, readerId: string, semester: string, at = now()) {
+    return Number(this.db.prepare("INSERT OR IGNORE INTO class_readers (course_id, reader_id, semester, at) VALUES (?, ?, ?, ?)").run(courseId, readerId, semester, at).changes) > 0;
+  }
+  /* How many readers of the course came in that semester, before untilIso (null: no limit). */
+  readers(courseId: string, semester: string, untilIso: string | null = null) {
+    return (this.db.prepare("SELECT COUNT(*) AS n FROM class_readers WHERE course_id = ? AND semester = ? AND at < ?")
+      .get(courseId, semester, untilIso ?? "\uffff") as { n: number }).n;
+  }
+  /* The courses of the student that have a lecture shared now. */
+  sharedCourses(userId: string) {
+    return this.db.prepare("SELECT * FROM courses WHERE user_id = ? AND id IN (SELECT course_id FROM lectures WHERE share_id IS NOT NULL) ORDER BY created_at")
+      .all(userId) as unknown as CourseRow[];
+  }
+  usageInWeek(userId: string, week: string) { return this.db.prepare("SELECT * FROM usage WHERE user_id = ? AND week = ? ORDER BY media_at").all(userId, week) as unknown as UsageRow[]; }
+  usageInMonth(userId: string, month: string) { return this.db.prepare("SELECT * FROM usage WHERE user_id = ? AND month = ? ORDER BY media_at").all(userId, month) as unknown as UsageRow[]; }
+  debtsBefore(userId: string, week: string) {
+    return this.db.prepare("SELECT week, SUM(debt_seconds) AS seconds FROM usage WHERE user_id = ? AND week < ? GROUP BY week HAVING SUM(debt_seconds) > 0 ORDER BY week").all(userId, week).map(r => ({ week: String(r.week), seconds: Number(r.seconds) }));
+  }
+  addMoney(m: { user_id: string; kind: "topup" | "refund" | "adjust"; cents: number; ref: string | null; note?: string }) {
+    this.db.prepare("INSERT INTO money (user_id, at, kind, cents, ref, note) VALUES (?, ?, ?, ?, ?, ?)").run(m.user_id, now(), m.kind, m.cents, m.ref, m.note ?? null);
+  }
+  balanceCents(userId: string) { return Number((this.db.prepare("SELECT COALESCE(SUM(cents), 0) AS n FROM money WHERE user_id = ?").get(userId) as { n: number }).n); }
+  /* False when this source already gave the user time (a promo code, a referral), so it cannot be counted twice. */
+  addBonus(userId: string, seconds: number, source: string) {
+    return Number(this.db.prepare("INSERT OR IGNORE INTO bonus (user_id, seconds, source, at) VALUES (?, ?, ?, ?)").run(userId, seconds, source, now()).changes) > 0;
+  }
+  bonusTotal(userId: string) { return Number((this.db.prepare("SELECT COALESCE(SUM(seconds), 0) AS n FROM bonus WHERE user_id = ?").get(userId) as { n: number }).n); }
+  billingState(userId: string): BillingStateRow {
+    const r = this.db.prepare("SELECT * FROM billing_state WHERE user_id = ?").get(userId) as BillingStateRow | undefined;
+    return r ?? { user_id: userId, payg_on: 0, payg_since: null, payg_off_at: null, term_until: null, term_checkout: null, promo_used: null, referral_code: null, referred_by: null, referral_rewarded: 0 };
+  }
+  /* People who used this student's referral code, and how many of them have paid (a completed top up or semester pass). */
+  referredCount(userId: string) { return Number((this.db.prepare("SELECT COUNT(*) AS n FROM billing_state WHERE referred_by = ?").get(userId) as { n: number }).n); }
+  referredPaid(userId: string) {
+    return Number((this.db.prepare(`SELECT COUNT(DISTINCT c.user_id) AS n FROM checkouts c JOIN billing_state b ON b.user_id = c.user_id
+      WHERE b.referred_by = ? AND c.status = 'complete' AND c.kind IN ('topup', 'term')`).get(userId) as { n: number }).n);
+  }
+  /* Only the fields given change; one given as undefined is left as it is (not set to NULL). */
+  setBillingState(userId: string, p: Partial<Omit<BillingStateRow, "user_id">>) {
+    const keys = (Object.keys(p) as (keyof typeof p)[]).filter(k => p[k] !== undefined);
+    if (!keys.length) return;
+    const cols = keys.join(", "), marks = keys.map(() => "?").join(", "), set = keys.map(k => `${k} = excluded.${k}`).join(", ");
+    this.db.prepare(`INSERT INTO billing_state (user_id, ${cols}) VALUES (?, ${marks}) ON CONFLICT(user_id) DO UPDATE SET ${set}`).run(userId, ...keys.map(k => p[k] ?? null));
+  }
+  /* Lectures being recorded or made that usage does not count yet (shown as "in progress"); a copy or a slides-only lecture is never counted. */
+  inProgress(userId: string) {
+    return this.db.prepare(`SELECT * FROM lectures WHERE user_id = ? AND status IN ('recording', 'processing') AND copied_from IS NULL
+      AND (source <> 'slides' OR recording_file IS NOT NULL) AND id NOT IN (SELECT lecture_id FROM usage) ORDER BY created_at`).all(userId) as unknown as LectureRow[];
+  }
+  setMediaAt(id: string, at = now()) { this.db.prepare("UPDATE lectures SET media_at = ? WHERE id = ?").run(at, id); }
+  /* The length of an upload's file, read when it arrived: what it counts for until the pipeline reads it again (billing.ts
+     soFar). The length the browser gives at finish replaces it (startProcessing). */
+  setClientDuration(id: string, seconds: number | null) { this.db.prepare("UPDATE lectures SET client_duration = ? WHERE id = ?").run(seconds, id); }
+  /* Promo time used so far, by every lecture of the student but one (the one being counted). */
+  bonusUsed(userId: string, exceptLecture = "") {
+    return Number((this.db.prepare("SELECT COALESCE(SUM(bonus_seconds), 0) AS n FROM usage WHERE user_id = ? AND lecture_id <> ?").get(userId, exceptLecture) as { n: number }).n);
+  }
+  /* What the student's lectures used since a time (npm run plan -- show). */
+  usageSince(userId: string, sinceIso: string) { return this.db.prepare("SELECT * FROM usage WHERE user_id = ? AND media_at >= ? ORDER BY media_at").all(userId, sinceIso) as unknown as UsageRow[]; }
+  /* fn's reads and writes as one transaction (Billing: the ledger read and the lecture's row written from what it read;
+     a refund's share and the money it takes back). fn is synchronous: it must not await. The Store's own transactions
+     inside it (putUsage, closeCheckout) join it. SQLite has no nested BEGIN, so an inner one is a savepoint: it undoes
+     only its own part when it fails and the failure is caught, and nothing is kept unless the outermost one commits. */
+  atomic<T>(fn: () => T): T { return this.tx(fn); }
+  private depth = 0;
   private tx<T>(fn: () => T): T {
-    this.db.exec("BEGIN");
-    try { const r = fn(); this.db.exec("COMMIT"); return r; } catch (e) { this.db.exec("ROLLBACK"); throw e; }
+    const sp = this.depth ? `tx${this.depth}` : "";
+    this.db.exec(sp ? `SAVEPOINT ${sp}` : "BEGIN");
+    this.depth++;
+    try { const r = fn(); this.db.exec(sp ? `RELEASE ${sp}` : "COMMIT"); return r; }
+    catch (e) { this.db.exec(sp ? `ROLLBACK TO ${sp}; RELEASE ${sp}` : "ROLLBACK"); throw e; }
+    finally { this.depth--; }
   }
 
   /* The key that signs playback links, made once and kept, so links still work after a restart. */
@@ -261,6 +388,13 @@ export class Store {
     const c = normCode(code); if (!c) throw new Error("empty invite code");
     this.db.prepare("INSERT OR IGNORE INTO users (id, invite_code, name, zh_default, created_at) VALUES (?, ?, ?, 1, ?)").run("u" + randomId(12), c, name, now());
     return this.userByCode(c)!;
+  }
+  /* An account made from a promo code at sign-in: it has no invite code of its own, so it gets a random internal one
+     (invite_code is required and unique), and the email is bound from the start. */
+  createEmailUser(email: string, name: string): UserRow {
+    const id = "u" + randomId(12), at = now();
+    this.db.prepare("INSERT INTO users (id, invite_code, name, zh_default, created_at, email, signed_up_at) VALUES (?, ?, ?, 1, ?, ?, ?)").run(id, "promo-" + randomId(10), name, at, email, at);
+    return this.user(id)!;
   }
   userByCode(code: string) { return this.db.prepare("SELECT * FROM users WHERE invite_code = ?").get(normCode(code)) as UserRow | undefined; }
   listUsers() { return this.db.prepare("SELECT * FROM users ORDER BY created_at").all() as unknown as UserRow[]; }
@@ -360,45 +494,26 @@ export class Store {
   }
   lastCodeSent(email: string) { return (this.db.prepare("SELECT MAX(created_at) AS at FROM code_sends WHERE email = ?").get(email) as { at: string | null }).at; }
 
-  /* ---- plans and payment (phase 4; one-time payments and refunds from 2026-11-24) ---- */
-  pass(userId: string) { return this.db.prepare("SELECT * FROM passes WHERE user_id = ?").get(userId) as PassRow | undefined; }
-  /* Adds days of a plan: after the current pass of the same plan if it still runs, otherwise from `at`. card: the pass
-     bought; null (days given by hand) keeps the card of the same plan. */
-  extendPass(userId: string, plan: string, days: number, at = new Date(), card: string | null = null) {
-    const p = this.pass(userId), from = p && p.plan === plan && Date.parse(p.until) > at.getTime() ? Date.parse(p.until) : at.getTime();
-    const until = new Date(from + days * 86400_000).toISOString(), shown = card ?? (p && p.plan === plan ? p.card : null);
-    this.db.prepare(`INSERT INTO passes (user_id, plan, until, updated_at, card) VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT(user_id) DO UPDATE SET plan = excluded.plan, until = excluded.until, updated_at = excluded.updated_at, card = excluded.card`).run(userId, plan, until, now(), shown);
-    return until;
+  /* ---- payment (Stripe Checkout, one-time payments). The passes table is left from the plans before 2026-11-29: only
+     when an old pass ended is read (oldPassUntil). ---- */
+  /* When the student's pass of before 2026-11-29 ended, or ends (ISO); null when they had none. */
+  oldPassUntil(userId: string) { return (this.db.prepare("SELECT until FROM passes WHERE user_id = ?").get(userId) as { until: string } | undefined)?.until ?? null; }
+  /* The student's semester passes that were paid (billing.ts takeBackTerm: which one pays for the pass after a refund). */
+  paidTerms(userId: string) {
+    return this.db.prepare("SELECT * FROM checkouts WHERE user_id = ? AND kind = 'term' AND status = 'complete' ORDER BY done_at").all(userId) as unknown as CheckoutRow[];
   }
-  addCheckout(c: Pick<CheckoutRow, "id" | "user_id" | "card" | "plan" | "days">) {
-    this.db.prepare("INSERT OR IGNORE INTO checkouts (id, user_id, card, mode, status, created_at, plan, days) VALUES (?, ?, ?, 'payment', 'open', ?, ?, ?)")
-      .run(c.id, c.user_id, c.card, now(), c.plan, c.days);
+  /* Whether the student has paid a top up, ever (billing.ts keepsForGood). */
+  paidTopUp(userId: string) { return !!this.db.prepare("SELECT 1 FROM checkouts WHERE user_id = ? AND kind = 'topup' AND status = 'complete' LIMIT 1").get(userId); }
+  addCheckout(c: Pick<CheckoutRow, "id" | "user_id" | "card"> & Partial<Pick<CheckoutRow, "plan" | "days" | "kind" | "amount">>) {
+    this.db.prepare("INSERT OR IGNORE INTO checkouts (id, user_id, card, mode, status, created_at, plan, days, kind, amount) VALUES (?, ?, ?, 'payment', 'open', ?, ?, ?, ?, ?)")
+      .run(c.id, c.user_id, c.card, now(), c.plan ?? null, c.days ?? null, c.kind ?? null, c.amount ?? null);
   }
   checkout(id: string) { return this.db.prepare("SELECT * FROM checkouts WHERE id = ?").get(id) as CheckoutRow | undefined; }
   checkoutByPayment(paymentIntent: string) { return this.db.prepare("SELECT * FROM checkouts WHERE payment_intent = ?").get(paymentIntent) as CheckoutRow | undefined; }
   /* The payment of a Checkout that was paid (inside closeCheckout's `then`, so not a transaction of its own). */
   setPayment(id: string, paymentIntent: string | null) { this.db.prepare("UPDATE checkouts SET payment_intent = ? WHERE id = ?").run(paymentIntent, id); }
-  /* Money given back for a paid Checkout (refunds, a dispute lost). share: the part of the payment given back in all, 0
-     to 1. Only what is new since last time counts, so the same news twice, or news out of order, takes nothing more.
-     That share of the days it bought (plan, days) comes off the end of the student's paid time of that plan, but never
-     into the past: at the earliest the paid time ends now. Nothing comes off when that paid time has already ended.
-     -> null when nothing was new; otherwise the milliseconds taken off and the paid time's end now. */
-  takeBack(id: string, share: number, plan: string, days: number, at = new Date()) {
-    return this.tx(() => {
-      const c = this.checkout(id), s = Math.min(1, share);
-      if (!c || c.status !== "complete" || !(s > c.returned)) return null;
-      this.db.prepare("UPDATE checkouts SET returned = ? WHERE id = ?").run(s, id);
-      const p = this.pass(c.user_id);
-      if (!p || p.plan !== plan || Date.parse(p.until) <= at.getTime()) return { taken: 0, until: p?.until ?? null };
-      const until = new Date(Math.max(at.getTime(), Date.parse(p.until) - Math.round((s - c.returned) * days * 86400_000))).toISOString();
-      /* The pass shown as "Your plan" was refunded in full: show the latest one of that plan still paid for, if any. */
-      const other = s >= 1 && p.card === c.card ? this.db.prepare(`SELECT card FROM checkouts WHERE user_id = ? AND plan = ? AND status = 'complete' AND returned < 1 AND id != ?
-        ORDER BY done_at DESC LIMIT 1`).get(c.user_id, plan, id) as { card: string } | undefined : undefined;
-      this.db.prepare("UPDATE passes SET until = ?, updated_at = ?, card = ? WHERE user_id = ?").run(until, now(), other?.card ?? p.card, c.user_id);
-      return { taken: Date.parse(p.until) - Date.parse(until), until };
-    });
-  }
+  /* The share of the payment given back so far (refunds, a dispute lost). */
+  setReturned(id: string, share: number) { this.db.prepare("UPDATE checkouts SET returned = ? WHERE id = ?").run(share, id); }
   openCheckouts(userId: string, sinceIso: string) {
     return this.db.prepare("SELECT * FROM checkouts WHERE user_id = ? AND status = 'open' AND created_at >= ? ORDER BY created_at").all(userId, sinceIso) as unknown as CheckoutRow[];
   }
@@ -411,21 +526,6 @@ export class Store {
       return changed;
     });
   }
-  /* Lectures that count against the month's limit, started since a time: those that got (or are getting) notes, deleted
-     or not, and those still being recorded or uploaded. Saved copies of shared notes and study packs made from slides
-     alone (source "slides", no recording) do not count. */
-  lecturesUsed(userId: string, sinceIso: string) {
-    return Number((this.db.prepare(`SELECT COUNT(*) AS n FROM (
-      SELECT ref FROM quota WHERE kind = 'lecture' AND user_id = ? AND created_at >= ?
-      UNION SELECT id FROM lectures WHERE user_id = ? AND status = 'recording' AND copied_from IS NULL AND source <> 'slides' AND created_at >= ?)`).get(userId, sinceIso, userId, sinceIso) as { n: number }).n);
-  }
-  /* Review packs made since a time, and those being made now. Empty packs (no lecture with notes yet) do not count. */
-  packsUsed(userId: string, sinceIso: string) {
-    const made = (this.db.prepare("SELECT COUNT(*) AS n FROM quota WHERE kind = 'pack' AND user_id = ? AND created_at >= ?").get(userId, sinceIso) as { n: number }).n;
-    const making = (this.db.prepare("SELECT COUNT(*) AS n FROM packs JOIN courses ON courses.id = packs.course_id WHERE courses.user_id = ? AND packs.status = 'processing'").get(userId) as { n: number }).n;
-    return Number(made) + Number(making);
-  }
-
   /* ---- courses ---- */
   createCourse(userId: string, id: string, code: string, name: string, color: string | null): CourseRow {
     this.db.prepare("INSERT INTO courses (id, user_id, code, name, color, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(id, userId, code, name, color, now());
@@ -465,10 +565,6 @@ export class Store {
     const marks = from.map(() => "?").join(",");
     const r = this.db.prepare(`UPDATE lectures SET status = 'processing', error = NULL, finished_at = COALESCE(finished_at, ?), client_duration = COALESCE(?, client_duration) WHERE id = ? AND status IN (${marks})`)
       .run(now(), clientDuration ?? null, id, ...from);
-    /* The lecture now counts against the month's limit (plans.json lecturesPerMonth), even if it is deleted later; only
-       a lecture that fails stops counting (setFailed), and a retry that starts it again counts it again. A study pack
-       made from slides alone does not count; it does once a recording is added (it is then an upload). */
-    if (Number(r.changes) > 0) this.db.prepare("INSERT OR IGNORE INTO quota (kind, ref, user_id, created_at) SELECT 'lecture', id, user_id, created_at FROM lectures WHERE id = ? AND copied_from IS NULL AND source <> 'slides'").run(id);
     return Number(r.changes) > 0;
   }
   renameLecture(id: string, title: string) { this.db.prepare("UPDATE lectures SET title = ?, auto_title = 0 WHERE id = ?").run(title, id); }
@@ -477,16 +573,13 @@ export class Store {
   setLink(id: string, url: string, contentKey: string | null = null) { this.db.prepare("UPDATE lectures SET link = ?, content_key = ? WHERE id = ?").run(url, contentKey, id); }
   /* The file uploaded (dedupe.ts fileKey): set with each upload, which replaces the one before. */
   setContentKey(id: string, contentKey: string) { this.db.prepare("UPDATE lectures SET content_key = ? WHERE id = ?").run(contentKey, id); }
-  /* A lecture that could not be made into notes is not one of the month's lectures: the student got nothing from it. */
+  /* The recording time it used is given back by the pipeline (billing.ts failed): the student got nothing from it. */
   setFailed(id: string, error: string, publicError: string | null = null) {
-    this.tx(() => {
-      this.db.prepare("UPDATE lectures SET status = 'failed', error = ?, public_error = ? WHERE id = ?").run(error.slice(0, 2000), publicError, id);
-      this.db.prepare("DELETE FROM quota WHERE kind = 'lecture' AND ref = ?").run(id);
-    });
+    this.db.prepare("UPDATE lectures SET status = 'failed', error = ?, public_error = ? WHERE id = ?").run(error.slice(0, 2000), publicError, id);
   }
   deleteLecture(id: string) { this.db.prepare("DELETE FROM lectures WHERE id = ?").run(id); }
-  /* Live recordings (record, tab) started since a time, for the daily limit. A failed one is left out, as it is from the
-     month's lectures (setFailed): the student got no notes from it (retest of 2026-11-23). Try again counts it again. */
+  /* Live recordings (record, tab) started since a time, for the minutes recorded today (GET /home usage). A failed one is
+     left out: the student got no notes from it (retest of 2026-11-23). Try again counts it again. */
   liveLecturesSince(userId: string, sinceIso: string) {
     return this.db.prepare("SELECT * FROM lectures WHERE user_id = ? AND source IN ('record', 'tab') AND status != 'failed' AND created_at >= ?").all(userId, sinceIso) as unknown as LectureRow[];
   }
@@ -500,7 +593,7 @@ export class Store {
   /* A copy of a lecture's notes in another student's course: the notes (without the recording or the owner's progress)
      and the dated alerts. Points the owner added are no longer "mine": they are not the reader's. Nor are the owner's
      stars and what Halfold wrote before the owner's edits (notes/edits.ts publicPoint); the points keep their ids. It
-     keeps the class date, and counts as an upload (not against the daily live minutes). */
+     keeps the class date, and counts as an upload; it uses no recording time (copied_from, billing.ts counted). */
   copyLecture(src: LectureRow, detail: Detail, to: { id: string; userId: string; courseId: string }) {
     return this.tx(() => {
       this.db.prepare(`INSERT INTO lectures (id, user_id, course_id, title, language, source, status, duration, client_duration, created_at, finished_at, copied_from)
@@ -804,8 +897,6 @@ export class Store {
     const at = now();
     this.db.prepare("UPDATE packs SET status = 'ready', lecture_ids = ?, pack_json = ?, error = NULL, updated_at = ? WHERE course_id = ?")
       .run(lectureIds.join(" "), JSON.stringify(pack), at, courseId);
-    /* A pack made from notes counts against the month's limit (plans.json packsPerMonth); an empty one does not. */
-    if (lectureIds.length) this.db.prepare("INSERT OR IGNORE INTO quota (kind, ref, user_id, created_at) SELECT 'pack', ?, user_id, ? FROM courses WHERE id = ?").run(`${courseId}@${at}`, at, courseId);
   }
   packFailed(courseId: string, error: string) { this.db.prepare("UPDATE packs SET status = 'failed', error = ?, updated_at = ? WHERE course_id = ?").run(error.slice(0, 2000), now(), courseId); }
   dropPack(courseId: string) { this.db.prepare("DELETE FROM packs WHERE course_id = ?").run(courseId); }

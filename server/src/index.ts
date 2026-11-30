@@ -14,6 +14,8 @@ import { DeepSeekCatchUp } from "./notes/catchup";
 import { DeepSeekAsk } from "./notes/ask";
 import { DeepSeekExplain } from "./notes/explain";
 import { sweepAudio, sweepKept, sweepOriginals } from "./audio";
+import { termEndsOn } from "./plans";
+import { localDate } from "./time";
 import { ReviewPacks } from "./packs";
 import { Billing } from "./billing";
 import { createMailer } from "./mail";
@@ -35,17 +37,18 @@ const guard = ytdlp ? new GuardProxy() : null;
 /* How the server names itself to sites that ask for it (ytdlp.ts, Wikimedia): only with a contact address to give. */
 const identify = config.contactEmail ? `Halfold/1.0 (${[config.publicUrl, config.contactEmail].filter(Boolean).join("; ")})` : null;
 const links = guard ? new YtDlp({ bin: config.links.ytdlp, proxy: await guard.listen(), timeoutMs: config.links.downloadMs, identify }) : null;
-const pipeline = new Pipeline({ config, store, files, media, stt, notes, links });
+const { payments, problem } = createPayments(config.stripe);
+/* Billing first: the pipeline tells it what each lecture's recording used (Meter). */
+const billing = new Billing({ config, store, payments }), mailer = createMailer(config);
+const pipeline = new Pipeline({ config, store, files, media, stt, notes, links, meter: billing });
 const live = new LiveTranscriber({ config, store, files, media, stt });
 const packs = new ReviewPacks({ config, store, notes });
-const { payments, problem } = createPayments(config.stripe);
-const billing = new Billing({ config, store, payments }), mailer = createMailer(config);
 store.plansSince();   // the first start with plans: older recordings are kept as if made today
 const app = createApp({ config, store, files, media, jobs: pipeline, live, catchUp: new DeepSeekCatchUp(config.catchUp), ask: new DeepSeekAsk(config.ask), explain: new DeepSeekExplain(config.ask), packs, billing, mailer, links });
 
-/* Recordings past their plan's keep date (plans.json audioDays) are deleted at start and every six hours. */
-const sweep = () => sweepAudio({ config, store, files, billing }).then(n => { if (n) console.log(`[halfold] deleted ${n} recording(s) past their plan's keep date`); }, e => console.error("[halfold] sweep:", e));
-if (config.plans.plans.some(p => p.audioDays !== null)) { void sweep(); setInterval(sweep, 6 * 3600_000).unref(); }
+/* Recordings past their keep date (plans.json free.audioDays) are deleted at start and every six hours. */
+const sweep = () => sweepAudio({ config, store, files, billing }).then(n => { if (n) console.log(`[halfold] deleted ${n} recording(s) past their keep date`); }, e => console.error("[halfold] sweep:", e));
+if (config.plans.free.audioDays !== null) { void sweep(); setInterval(sweep, 6 * 3600_000).unref(); }
 /* Original files of lectures with notes (only audio.m4a is kept), likewise at start and every six hours. */
 const dropOriginals = () => sweepOriginals({ store, files }).then(n => { if (n) console.log(`[halfold] deleted the original file of ${n} lecture(s) with notes`); }, e => console.error("[halfold] originals:", e));
 void dropOriginals(); setInterval(dropOriginals, 6 * 3600_000).unref();
@@ -59,7 +62,8 @@ if (files.bucket) {
 const missing = missingKeys(config);
 if (missing.length) console.warn(`[halfold] not set in server/.env: ${missing.join(", ")}. Notes cannot be written until they are.`);
 if (!store.listUsers().length) console.warn("[halfold] no invite codes yet: set INVITE_CODES in server/.env, or run npm run invite -- add <code>");
-if (config.retired.length) console.warn(`[halfold] ${config.retired.join(" and ")} in server/.env no longer do anything: each plan's limits are in plans.json.`);
+if (config.retired.length) console.warn(`[halfold] ${config.retired.join(" and ")} in server/.env no longer do anything: recording time is set in plans.json.`);
+if (!termEndsOn(config.plans, localDate(new Date(), config.timezone))) console.warn(`[halfold] plans.json term.ends has no semester end at least ${config.plans.term.minDays} days away: the semester pass cannot be sold until one is added.`);
 if (config.signIn === "email" && mailer.provider === "console") console.warn("[halfold] RESEND_API_KEY is not set: sign-in codes are printed here instead of emailed. Fine on your own computer; set it before anyone else uses this server.");
 if (!ytdlp) console.warn(`[halfold] yt-dlp was not found (YTDLP=${config.links.ytdlp}): video links are refused and students are asked to upload the file.`);
 const inR2 = store.remoteTotals().files;

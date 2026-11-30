@@ -11,7 +11,7 @@ import type { FileStore } from "./files";
 import type { Media } from "./media";
 import { fail, jsonBody } from "./http/errors";
 import { receiveFile } from "./http/upload";
-import { courseView, homeView, lectureView, liveMinutesToday, liveSecondsToday } from "./views";
+import { courseView, homeView, lectureView } from "./views";
 import { AUDIO, audioView, linkIsValid, sendFile } from "./audio";
 import { isLive } from "./pipeline";
 import { heldWords, type LiveJobs } from "./live/transcriber";
@@ -20,7 +20,8 @@ import type { CatchUpWriter } from "./notes/catchup";
 import type { AskWriter } from "./notes/ask";
 import type { ExplainWriter } from "./notes/explain";
 import type { ReviewPacks } from "./packs";
-import type { Billing } from "./billing";
+import type { Billing, LiveLimit } from "./billing";
+import { hoursText } from "./plans";
 import type { Mailer } from "./mail";
 import type { CatchUpReply, ChunkReply, Source, StatusReply } from "../../src/types";
 import { linkProblem } from "./links/guard";
@@ -55,13 +56,23 @@ export function newCourse(store: Store, userId: string, code: string, name: stri
   return store.createCourse(userId, id, code, name, COLORS[store.courses(userId).length % COLORS.length]);
 }
 
-/* The live limit (dailyLiveMinutes of the student's plan, plans.json). The front end only checks it before a recording starts, and has no way to show a
-   message from a chunk reply's error: it would retry the chunk forever. So the student is told through the live alerts
-   (shown on the recording screen), and once the minutes are used up the next chunks get 410, which makes the front end
-   stop sending them; ending the recording then writes the notes from what was saved. */
+/* The student's recording time during a live recording (billing.ts liveLimit: the week's free time, the balance, the
+   weekly hours of paid plans). A recording is never stopped for it: the student is told on the recording screen (live
+   alerts; the front end has no way to show a message from a chunk reply's error, it would retry the chunk forever),
+   five minutes before the time runs out and when it does, with what happens to the rest. */
 const WARN_SECONDS = 5 * 60;
-const LIMIT_REACHED = "Today's recording minutes are used up, so Halfold has stopped saving this recording. End it to get notes for what was saved.";
-const limitSoon = (left: number) => `About ${Math.max(1, Math.round(left / 60))} recording minutes are left today. Halfold stops saving this recording when they run out; end it then to get notes for what was saved.`;
+const minutes = (left: number) => { const n = Math.max(1, Math.round(left / 60)); return n === 1 ? "1 minute" : n + " minutes"; };
+const timeSoon = (by: NonNullable<LiveLimit["by"]>, left: number, weeklyHours: number) =>
+  by === "free" ? `About ${minutes(left)} of this week's free recording time ${left < 90 ? "is" : "are"} left. Halfold still records this lecture to the end; the time past it comes off next week's free time.`
+  : by === "balance" ? `About ${minutes(left)} of recording ${left < 90 ? "is" : "are"} left on your balance. Halfold still records this lecture to the end; once the balance runs out, the rest comes off next week's free time.`
+  : `About ${minutes(left)} ${left < 90 ? "is" : "are"} left of the ${hoursText(weeklyHours)} a week you can record. Halfold still records this lecture to the end.`;
+/* The weekly hours reached in a course recorded for the class (billing.ts classFree): the student may be on the free plan,
+   and this lecture costs nothing whatever the plan. */
+const timeUp = (by: NonNullable<LiveLimit["by"]>, weeklyHours: number, plan: string, forClass: boolean) =>
+  by === "free" ? "This week's free recording time is used up. Halfold still records this lecture to the end and writes its notes; the time past it comes off next week's free time."
+  : by === "balance" ? "Your balance has run out. Halfold still records this lecture to the end and writes its notes; the rest comes off next week's free time. Add money to your balance before your next lecture."
+  : forClass ? `You have recorded the ${hoursText(weeklyHours)} a week Halfold allows, courses you record for your class included. Halfold still records this lecture to the end and writes its notes, free like the rest of this course; new lectures can start again on Monday.`
+  : `You have recorded the ${hoursText(weeklyHours)} a week that paid plans allow. Halfold still records this lecture to the end and writes its notes${plan === "term" ? "" : ", paid for as usual"}; new lectures can start again on Monday.`;
 const NOTHING_YET = "Nothing has been said yet that Halfold can sum up. Try again in a minute.";
 const CATCH_UP_SECONDS = 5 * 60;
 
@@ -119,27 +130,24 @@ export function privateRoutes(deps: Deps) {
     if (!CLASS_LANGUAGES.includes(language)) fail(400, "Choose the language of the class.");
     if (!SOURCES.includes(source)) fail(400, "Choose how to add the lecture.");
     if (source === "link" && !deps.links) fail(501, "Adding a link is not available yet. Download the recording and upload the file.");
-    /* The plan's lectures a month (plans.json), recorded or uploaded. A study pack made from slides alone uses no
-       recording, so it is not counted (store.lecturesUsed); what it should count for is not decided yet. */
-    if (source !== "slides") billing.checkLecture(user.id);
-    if (source === "record" || source === "tab") {
-      /* The daily limit is on live recording only (uploads are not counted), checked here and not only in the browser,
-         and again on every chunk (a recording in progress counts too). */
-      if (liveMinutesToday(store, user.id, config.timezone) >= billing.dailyLiveMinutes(user.id)) fail(429, "You have used today's recording minutes. Upload a recording instead, or come back tomorrow.");
-      /* LIVE_RECORDING=off: refuse before the browser starts a recording that could not be saved. */
-      if (!config.liveRecording) fail(501, "Recording in Halfold is not available right now. Record the lecture with another app and upload the file.");
-    }
+    /* A lecture that records needs recording time left (402 or 429 with a reason the front end reads), checked before
+       anything is recorded or uploaded, and again when an upload's file or a link arrives. A study pack made from slides
+       alone records nothing and is never refused. */
+    if (source !== "slides") billing.checkStart(user.id, courseId);
+    /* LIVE_RECORDING=off: refuse before the browser starts a recording that could not be saved. */
+    if ((source === "record" || source === "tab") && !config.liveRecording) fail(501, "Recording in Halfold is not available right now. Record the lecture with another app and upload the file.");
     const title = str(b.title).slice(0, 200) || "Untitled lecture";
     const l = store.createLecture({ id: "lec-" + randomId(12), user_id: user.id, course_id: courseId, title, language, source, auto_title: b.autoTitle === true && !!str(b.title) });
     return c.json(lectureView(l, config.timezone));
   });
 
-  /* A study pack made from slides alone (source "slides") takes a recording too: it then becomes an upload and counts as
-     one. That limit is checked once the file has arrived (a reply sent while the browser is still sending can reach it as
-     a network error; the front end checks first). Once the pack is written (ready) or could not be (failed), the notes
-     are written again from the recording with the slides, and the lecture is processing before this reply, as with
-     slides sent later; the POST /finish that follows only returns that status. Before the pack (status recording) it is
-     an upload like any other. */
+  /* The student's recording time is checked again once the file has arrived (a reply sent while the browser is still
+     sending can reach it as a network error; the front end checks first): a lecture made earlier cannot wait for the
+     week's free time to come back, and it counts in the week its file arrived (media_at). A study pack made from slides
+     alone (source "slides") takes a recording too: it then becomes an upload and counts as one. Once the pack is written
+     (ready) or could not be (failed), the notes are written again from the recording with the slides, and the lecture is
+     processing before this reply, as with slides sent later; the POST /finish that follows only returns that status.
+     Before the pack (status recording) it is an upload like any other. */
   r.post("/lectures/:id/recording", async c => {
     const user = c.get("user"), id = c.req.param("id"), l0 = mine(user.id, id);
     const packDone = (l: LectureRow) => l.source === "slides" && (l.status === "ready" || l.status === "failed");
@@ -151,14 +159,17 @@ export function privateRoutes(deps: Deps) {
       const l = store.userLecture(user.id, id);
       if (!l) fail(404, "This lecture was deleted while the file was uploading.");
       if (l!.status !== "recording" && !packDone(l!)) fail(409, "This lecture already has a recording.");
-      if (l!.source === "slides") billing.checkLecture(user.id);
       const info = await media.probe(got.tempPath);
       if (!info || !info.hasAudio) fail(415, "Halfold could not find any audio in this file. Try an MP3, M4A, WAV or MP4 file.");
+      billing.checkStart(user.id, l!.course_id, new Date(), id);
       /* Stored under a fixed name with no extension: ffmpeg then reads it by its content, as ffprobe just did, and a
          file name such as x.m3u8 cannot make ffmpeg treat it as a playlist of other files. */
       await files.commit(got.tempPath, id, "recording");
       store.setRecording(id, "recording");
       store.setContentKey(id, fileKey(got.sha256));
+      store.setMediaAt(id);
+      /* Its length counts from now, before the notes are written: a second upload checked meanwhile sees it (billing.ts soFar). */
+      store.setClientDuration(id, info!.duration > 0 ? info!.duration : null);
       if (l!.source === "slides") {
         store.setSource(id, "upload");
         /* The flashcards are written again too: which ones the student knew no longer applies. */
@@ -171,14 +182,17 @@ export function privateRoutes(deps: Deps) {
   });
 
   /* Video links (DESIGN.md, 视频链接): only the link is kept here. It is downloaded after finish, in the pipeline (a
-     download takes minutes, longer than a proxy waits for a reply). Sent again before finish, it replaces the link. */
+     download takes minutes, longer than a proxy waits for a reply). Sent again before finish, it replaces the link. The
+     student's recording time is checked again, and the lecture counts in the week the link was pasted. */
   r.post("/lectures/:id/link", async c => {
     const user = c.get("user"), id = c.req.param("id"), l = mine(user.id, id), b = await jsonBody(c);
     if (l.source !== "link") fail(409, "This lecture is not made from a video link.");
     if (l.status !== "recording") fail(409, "The notes for this lecture have already been started from its link.");
     const url = typeof b.url === "string" ? b.url : "", problem = linkProblem(url);
     if (problem) fail(400, problem);
+    billing.checkStart(user.id, l.course_id);
     store.setLink(id, url.trim(), linkKey(url));
+    store.setMediaAt(id);
     return c.body(null, 204);
   });
 
@@ -210,8 +224,9 @@ export function privateRoutes(deps: Deps) {
 
   /* One piece of a live recording (multipart: audio, seq), every CHUNK_SECONDS. The reply carries the live transcript
      lines and alerts that are new since the last reply. Sent twice (the first reply was lost): stored once, and the
-     reply repeats what the first one carried. 404 (the lecture was deleted) and 410 (no more audio taken) make the
-     front end drop the rest of this lecture's chunks; any other error makes it send the chunk again later. */
+     reply repeats what the first one carried. 404 (the lecture was deleted) and 410 (no more audio taken: the recording
+     ended, or reached MAX_UPLOAD_MB) make the front end drop the rest of this lecture's chunks; any other error makes it
+     send the chunk again later. */
   r.post("/lectures/:id/chunks", async c => {
     const user = c.get("user"), id = c.req.param("id");
     /* Everything is checked after the piece has arrived, even whether the lecture exists: a reply sent while the browser
@@ -231,8 +246,9 @@ export function privateRoutes(deps: Deps) {
         fail(410, "This recording has ended, so this piece of audio was not added.");
       }
       if (!again) {
-        if (l.live_limit >= 2) fail(410, LIMIT_REACHED);
-        if (l.chunk_bytes + got.bytes > config.maxUploadBytes) { store.setLiveLimit(id, 2); fail(410, `This recording has reached ${Math.round(config.maxUploadBytes / 1048576)} MB, so Halfold has stopped saving it. End it to get notes for what was saved.`); }
+        const tooBig = `This recording has reached ${Math.round(config.maxUploadBytes / 1048576)} MB, so Halfold has stopped saving it. End it to get notes for what was saved.`;
+        if (l.live_limit === 2) fail(410, tooBig);
+        if (l.chunk_bytes + got.bytes > config.maxUploadBytes) { store.setLiveLimit(id, 2); fail(410, tooBig); }
         await files.commitChunk(got.tempPath, id, seq);
         store.addChunk(id, seq, got.bytes);
         /* Deleted while the piece was being stored: the move recreated the folder. */
@@ -243,9 +259,15 @@ export function privateRoutes(deps: Deps) {
     await waitAtMost(live.kick(id), config.live.replyWaitMs);
     const l = store.lecture(id);
     if (!l) fail(404, "This lecture does not exist.");
-    const used = liveSecondsToday(store, user.id, config.timezone), limit = billing.dailyLiveMinutes(user.id) * 60;
-    if (l!.live_limit < 2 && used >= limit) { store.setLiveLimit(id, 2); store.addLiveAlert(id, { t: Math.floor(l!.live_audio), kind: "Recording", text: LIMIT_REACHED }); }
-    else if (l!.live_limit < 1 && used >= limit - WARN_SECONDS) { store.setLiveLimit(id, 1); store.addLiveAlert(id, { t: Math.floor(l!.live_audio), kind: "Recording", text: limitSoon(limit - used) }); }
+    /* live_limit: 1 once warned, 3 once told the time is used up; each is said once. */
+    const { left, by } = billing.liveLimit(user.id, l!), weekly = config.plans.paid.weeklyHours, at = Math.floor(l!.live_audio);
+    if (by && l!.live_limit !== 2) {
+      if (l!.live_limit < 3 && left <= 0) {
+        const forClass = billing.classFree(l!.course_id, new Date(l!.created_at)).free;
+        store.setLiveLimit(id, 3); store.addLiveAlert(id, { t: at, kind: "Recording", text: timeUp(by, weekly, billing.planOf(user.id), forClass) });
+      }
+      else if (l!.live_limit < 1 && left <= WARN_SECONDS) { store.setLiveLimit(id, 1); store.addLiveAlert(id, { t: at, kind: "Recording", text: timeSoon(by, left, weekly) }); }
+    }
     return c.json<ChunkReply>(store.takeLive(id, seq!));
   });
 

@@ -154,3 +154,69 @@ test("a sign-in not used for SESSION_DAYS ends; one in use goes on", async t => 
   s.store.db.prepare("UPDATE sessions SET last_used = NULL, created_at = ?").run(ago(1));
   assert.equal((await s.call("GET", "/home", { token: used })).status, 200);
 });
+
+/* ---- promo codes as invite codes ---- */
+const joinWith = async (s: TestServer, email: string, inviteCode: string) => {
+  await aMinuteLater(s); await askCode(s, email);
+  return signIn(s, { email, code: s.mailer.code(email), inviteCode, name: "" });
+};
+
+test("sign-in: a new email with a student's promo code as the invite code signs up and gets the 3 hours", async t => {
+  const s = setup({ realPlans: true }); t.after(() => s.close());
+  const lines: string[] = [];
+  t.mock.method(console, "log", (...a: unknown[]) => { lines.push(a.join(" ")); });
+  const owner = s.store.userByCode("CODE-A")!;
+  s.store.setBillingState(owner.id, { referral_code: "JASP27" });
+  const r = await joinWith(s, "new@example.edu", " jasp27 ");
+  assert.equal(r.status, 200, r.text);
+  const token = SessionReplySchema.parse(r.body).token;
+  const me = s.store.userByEmail("new@example.edu")!;
+  /* Ids and the code only: no email address in the log. */
+  assert.deepEqual(lines.filter(l => l.startsWith("[billing]")), [
+    `[billing] promo code JASP27 used by student ${me.id} (referral of ${owner.id}): 3 hours added`,
+    `[billing] new account ${me.id} made with promo code JASP27`]);
+  assert.ok(me.signed_up_at && me.invite_code.startsWith("promo-"));
+  assert.equal(s.store.bonusTotal(me.id), 10800);
+  assert.equal(s.store.billingState(me.id).referred_by, owner.id);
+  const b = HomeSchema.parse((await s.call("GET", "/home", { token })).body).billing!;
+  assert.deepEqual([b.promo.applied, b.free.bonusSeconds], ["JASP27", 10800]);
+});
+
+test("sign-in: one promo code signs up many addresses; an invite code still binds one", async t => {
+  const s = setup({ realPlans: true }); t.after(() => s.close());
+  s.store.db.prepare("INSERT INTO promo_codes (code, seconds, until, max_uses, uses, created_at) VALUES ('WELCOME', 7200, NULL, NULL, 0, ?)").run(new Date().toISOString());
+  for (const e of ["a@example.edu", "b@example.edu", "c@example.edu"]) assert.equal((await joinWith(s, e, "welcome")).status, 200);
+  assert.equal(s.store.db.prepare("SELECT uses FROM promo_codes").get()!.uses, 3);
+  assert.equal(s.store.bonusTotal(s.store.userByEmail("c@example.edu")!.id), 7200);
+  /* An invite code that matches wins, and is still one account. */
+  assert.equal((await joinWith(s, "d@example.edu", "CODE-A")).status, 200);
+  assert.equal((await joinWith(s, "e@example.edu", "CODE-A")).status, 403);
+  assert.equal(s.store.bonusTotal(s.store.userByCode("CODE-A")!.id), 0);
+});
+
+test("sign-in with a promo code: a fault that is not about the code is a 500 and is logged, not \"That invite code is not valid.\"", async t => {
+  const s = setup({ realPlans: true }); t.after(() => s.close());
+  s.store.db.prepare("INSERT INTO promo_codes (code, seconds, until, max_uses, uses, created_at) VALUES ('WELCOME', 7200, NULL, NULL, 0, ?)").run(new Date().toISOString());
+  const logged = t.mock.method(console, "error", () => {});
+  t.mock.method(s.store, "createEmailUser", () => { throw new Error("database is locked"); });
+  const r = await joinWith(s, "x@example.edu", "WELCOME");
+  assert.equal(r.status, 500, r.text);
+  assert.equal(logged.mock.callCount(), 1);
+  assert.match(String(logged.mock.calls[0].arguments.at(-1)), /database is locked/);
+  assert.equal(s.store.db.prepare("SELECT uses FROM promo_codes").get()!.uses, 0);
+});
+
+test("sign-in: an unknown or used-up promo code is 403 as before; signing up with a code means POST /billing/promo is 409 after", async t => {
+  const s = setup({ realPlans: true }); t.after(() => s.close());
+  s.store.db.prepare("INSERT INTO promo_codes (code, seconds, until, max_uses, uses, created_at) VALUES ('ONCE', 7200, NULL, 1, 0, ?)").run(new Date().toISOString());
+  const before = Number((s.store.db.prepare("SELECT COUNT(*) AS n FROM users").get() as { n: number }).n);
+  const bad = await joinWith(s, "x@example.edu", "nope");
+  assert.equal(bad.status, 403); assert.equal(isError(bad).message, "That invite code is not valid.");
+  const token = SessionReplySchema.parse((await joinWith(s, "y@example.edu", "ONCE")).body).token;
+  const used = await joinWith(s, "z@example.edu", "ONCE");
+  assert.equal(used.status, 403); assert.equal(isError(used).message, "That invite code is not valid.");
+  assert.equal(s.store.userByEmail("z@example.edu"), undefined);
+  assert.equal(Number((s.store.db.prepare("SELECT COUNT(*) AS n FROM users").get() as { n: number }).n), before + 1);
+  s.store.db.prepare("INSERT INTO promo_codes (code, seconds, until, max_uses, uses, created_at) VALUES ('TWO', 3600, NULL, NULL, 0, ?)").run(new Date().toISOString());
+  assert.equal((await s.call("POST", "/billing/promo", { token, json: { code: "TWO" } })).status, 409);
+});

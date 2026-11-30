@@ -1,14 +1,16 @@
-/* Every error reply is {message}: the front end shows that sentence to the student as it is. */
+/* Every error reply is {message}: the front end shows that sentence to the student as it is. A lecture refused for its
+   recording time also carries a reason (free_quota, balance_empty or weekly_cap), which picks the window the front end
+   opens (billing.ts checkStart). */
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 
 export class HttpError extends Error {
-  constructor(readonly status: ContentfulStatusCode, message: string) { super(message); }
+  constructor(readonly status: ContentfulStatusCode, message: string, readonly reason?: string) { super(message); }
 }
-export const fail = (status: ContentfulStatusCode, message: string): never => { throw new HttpError(status, message); };
+export const fail = (status: ContentfulStatusCode, message: string, reason?: string): never => { throw new HttpError(status, message, reason); };
 
 export function onError(err: Error, c: Context) {
-  if (err instanceof HttpError) return c.json({ message: err.message }, err.status);
+  if (err instanceof HttpError) return c.json(err.reason ? { message: err.message, reason: err.reason } : { message: err.message }, err.status);
   console.error("[http]", c.req.method, c.req.path, err);
   return c.json({ message: "Something went wrong on the server. Please try again." }, 500);
 }
