@@ -2,6 +2,9 @@
 // an old saved "zh" is Traditional, the language button and Settings offer three choices, and the Simplified screens carry no
 // Traditional character while backend text is left exactly as sent. "Traditional" is judged by OpenCC, not by our own table
 // (src/i18n/t2s.ts): judged by the table, a character the table lacks (費, 郵, 聯 in November 2026) could never be found.
+// The designer's 2026-11-26 table (ZH26 in src/i18n/zh.ts: editing notes, Find and the billing pages, looked up before ZH) is
+// written out in both scripts: its Simplified column (the first string of each pair) is scanned as it stands; its Traditional
+// column is what zh-Hant shows.
 const fs = require('fs'), path = require('path');
 const { chromium, ORIGIN } = require('./harness');
 const results = [];
@@ -20,6 +23,12 @@ const t2s = s => { for (const [a, b] of PH) s = s.split(a).join(b); return [...s
   const zh = fs.readFileSync(path.join(__dirname, '..', 'src/i18n/zh.ts'), 'utf8');
   const left = {}; for (const run of zh.match(/[\u3400-\u9fff\uf900-\ufaff]+/g) || []) for (const c of trad(t2s(run))) left[c] = toCn(c);
   check('the Traditional-to-Simplified table covers every character of the interface text (judged by OpenCC)', !Object.keys(left).length, left);
+  // The designer's 2026-11-26 table (ZH26 in src/i18n/zh.ts, "English": ["Simplified", "Traditional"]): the Simplified column as written carries no Traditional character.
+  const z26 = zh.slice(zh.indexOf('export const ZH26'), zh.indexOf('\n};', zh.indexOf('export const ZH26')));
+  const rows = [...z26.matchAll(/^\s*"((?:[^"\\]|\\.)*)":\s*\["((?:[^"\\]|\\.)*)",\s*"((?:[^"\\]|\\.)*)"\]/gm)];
+  const lines = z26.split('\n').filter(l => /^\s*"/.test(l)).length;
+  const badN = rows.map(m => [m[1], m[2], trad(m[2]).map(c => c + '>' + toCn(c)).join(' ')]).filter(x => x[2]);
+  check('the designer\'s 2026-11-26 Simplified column (ZH26 in src/i18n/zh.ts) has no Traditional character (judged by OpenCC)', rows.length > 170 && rows.length === lines && !badN.length, { rows: rows.length, lines, bad: badN.slice(0, 20) });
 
   const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
   const errs = [];

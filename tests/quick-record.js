@@ -1,7 +1,8 @@
 // One tap from the home page (Task 8): the "Class starting?" card with a course list that remembers the last course
 // used and a Record button, a dated default title (with autoTitle), "Pick up where you left off", and the lecture
-// that is deleted again when the microphone is refused. Real-backend mode (fake API by request interception), with a
-// fake microphone (as tests/real5.js).
+// that is deleted again when the microphone is refused. Also (checks of main's version): with no last course kept, Record
+// uses the first course and remembers it; the first time, Record shows the recording tip before anything is created.
+// Real-backend mode (fake API by request interception), with a fake microphone (as tests/real5.js).
 const { chromium, ORIGIN, serve, setConfig } = require('./harness');
 const results = [];
 const check = (name, ok, detail) => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok || detail === undefined ? '' : '  -> ' + JSON.stringify(detail)}`); };
@@ -11,11 +12,12 @@ const check = (name, ok, detail) => { results.push(ok); console.log(`${ok ? 'PAS
   const errs = [];
   const COURSES = [{ id: 'c1', code: 'TEST 1001', name: '' }, { id: 'c2', code: 'TEST 2002', name: '' }];
   const LECS = [{ id: 'w9', course: 'c1', title: 'Week 9 replay', date: 'Today', duration: 300, status: 'ready' }];
-  // opts: courses, lectures, init (init script), store ({key: value} put in localStorage as sidenote.<key>)
+  // opts: courses, lectures, init (init script), store ({key: value} put in localStorage as sidenote.<key>), tip (true: the
+  // recording tip has not been shown on this device yet)
   const open = async (opts = {}) => {
     const be = { log: [], posts: [], courses: (opts.courses || COURSES).map(c => ({ ...c })), lectures: (opts.lectures || LECS).map(l => ({ ...l })) };
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, permissions: ['microphone'] });
-    await ctx.addInitScript(s => { try { localStorage.setItem('sidenote.recTip', '1'); for (const k in s) localStorage.setItem('sidenote.' + k, s[k]); } catch (e) {} }, opts.store || {});
+    await ctx.addInitScript(([s, tip]) => { try { if (!tip) localStorage.setItem('sidenote.recTip', '1'); for (const k in s) localStorage.setItem('sidenote.' + k, s[k]); } catch (e) {} }, [opts.store || {}, !!opts.tip]);
     if (opts.init) await ctx.addInitScript(opts.init);
     await setConfig(ctx, { USE_MOCK: false, POLL_MS: 50 });
     await ctx.route('**/*', async route => {
@@ -40,6 +42,7 @@ const check = (name, ok, detail) => { results.push(ok); console.log(`${ok ? 'PAS
   };
   const hero = page => page.evaluate(() => { const h = document.querySelector('.rec-hero'), s = h && h.querySelector('select'); return h ? { h2: h.querySelector('h2').textContent, text: h.innerText, opts: s ? [...s.options].map(o => o.value) : [], selected: s ? s.value : null, record: !!h.querySelector('button.rec-btn') } : null; });
   const newSelected = page => page.evaluate(() => { const s = document.querySelector('#fCourse'); return s ? s.value : null; });
+  const quick = async page => { await page.click('.rec-btn'); await page.waitForFunction(() => location.hash === '#/live', null, { timeout: 8000 }).catch(() => {}); await page.waitForTimeout(300); };
 
   console.log('=== home card and Record ===');
   { const { ctx, page, be } = await open({ store: { lastCourse: 'c2' } });
@@ -58,6 +61,18 @@ const check = (name, ok, detail) => { results.push(ok); console.log(`${ok ? 'PAS
     await page.selectOption('.rec-hero select', 'c2');
     const kept = await page.evaluate(() => localStorage.getItem('sidenote.lastCourse'));
     check('choosing a course in the card remembers it', kept === 'c2', kept);
+    await ctx.close(); }
+  { const a = await open(), b = await open({ store: { lastCourse: 'gone' } });
+    await quick(a.page); await quick(b.page);
+    const ca = (a.be.posts[0] || {}).courseId, cb = (b.be.posts[0] || {}).courseId, kept = await a.page.evaluate(() => localStorage.getItem('sidenote.lastCourse'));
+    check('with no last course kept (or one that no longer exists), Record uses the first course, and remembers it', ca === 'c1' && cb === 'c1' && kept === 'c1', { ca, cb, kept });
+    await a.ctx.close(); await b.ctx.close(); }
+  { const { ctx, page, be } = await open({ tip: true });
+    await page.click('.rec-btn'); await page.waitForSelector('#overlay h3', { timeout: 5000 }).catch(() => {});
+    const dlg = { h3: await page.locator('#overlay h3').innerText().catch(() => ''), acts: await page.locator('#overlay .btn').allInnerTexts(), posted: be.posts.length };
+    await page.click('#overlay .btn:not(.plain)'); await page.waitForFunction(() => location.hash === '#/live', null, { timeout: 8000 }).catch(() => {}); await page.waitForTimeout(200);
+    const tip = await page.evaluate(() => localStorage.getItem('sidenote.recTip'));
+    check('the first time, Record shows the recording tip ("Before you record": Not now / Start recording) before creating anything; Start recording records, and the tip is kept as shown', dlg.h3 === 'Before you record' && JSON.stringify(dlg.acts) === '["Not now","Start recording"]' && dlg.posted === 0 && be.posts.length === 1 && be.posts[0].courseId === 'c1' && page.url().endsWith('#/live') && tip === '1', { dlg, posts: be.posts, tip });
     await ctx.close(); }
 
   console.log('\n=== no course, no lectures ===');

@@ -2,6 +2,8 @@
 // sidenote.html translated every text node not marked data-notr, so a course code, a chapter title, a slide label or
 // a file name that happened to equal a dictionary key (or match a ZHR pattern) came out in Chinese. Here the sample
 // data is given such values on purpose, the interface is switched to Chinese, and every place that shows them is read.
+// The places: the sidebar, the course cards and the lecture lines on Home, the course page's head and browser tab title,
+// the lecture's breadcrumb, notes and timeline, the review pack's head, and New lecture's course picker and file chip.
 // Also checks that the five unused dictionary keys are gone. ("Slides did not upload. You can add them later." was a sixth;
 // the background upload uses it again, so it is back in the dictionary.)
 const { chromium, ORIGIN } = require('./harness');
@@ -43,6 +45,8 @@ const REMOVED = [
   check('sidebar shows the course code as it is', side === CODE, side);
   const card = await text(`a[href="#/course/econ1001"] .top`);
   check('course card shows the course code as it is', card === CODE, card);
+  const sub = await text(`#lecList li:has(a[href="#/lecture/econ-w9"]) .small.muted`);
+  check('the lecture list on home shows the course code as it is in each lecture\'s line', sub.startsWith(CODE + '，'), sub);   // the meta line in Chinese: "Quiz，第 9 週，…" (ZHR joins with ，)
   const homeLink = await text(`.side a.n[href="#/home"]`);
   check('interface text around it is still in Chinese', homeLink === pre.home && homeLink !== 'Home', homeLink);
 
@@ -50,6 +54,8 @@ const REMOVED = [
   await page.goto(ORIGIN + '/#/course/econ1001'); await page.waitForSelector('.page-h h1');
   const ch = await text('.page-h h1'), crumb = await text('.crumb');
   check('course page heading and breadcrumb show the course code as it is', ch === CODE && crumb === pre.home + ' / ' + CODE, { ch, crumb });
+  const cn = await text('.page-h p.muted'), ct = await page.title();
+  check('course page heading, name and tab title show the course as it is', ch === CODE && cn === NAME && ct === CODE + ' · Halfold', { ch, cn, ct });
 
   // Lecture page: breadcrumb, slide label on the notes, chapter name on the timeline
   await page.goto(ORIGIN + '/#/lecture/econ-w9'); await page.waitForSelector('.nsec');

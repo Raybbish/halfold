@@ -95,7 +95,8 @@ function stopPaygModal() { openModal(() => <><h3>{t("Turn pay as you go off?")}<
 /* ---------- a lecture that records, refused for lack of recording time ----------
    By the reason the server gives (API-CHANGES.md 19): 402 balance_empty: add money; 429 weekly_cap: the weekly ceiling;
    402 free_quota (and the check made before asking, quotaBlocked()): the free time is used up, with the ways on. A server
-   that sends no billing gets the plain window of ui/limit.tsx with its own sentence. */
+   that sends no billing gets the plain window of ui/limit.tsx with its own sentence. Its "Not now" is 先不用, the billing
+   pages' word, written out here so the old table's 暫時不要 stays in the other windows (the recording tip, ui/limit.tsx). */
 export function quotaModal(e?: unknown) { const b = S.billing, why = (e as HttpError | undefined)?.reason || "";
   if (!b) return limitModal((e as Error | undefined)?.message || "", { slides: true });   // a recording was refused, so a study pack from the slides (no recording time) is offered
   if (why === "balance_empty") return topUpModal(true);
@@ -111,7 +112,7 @@ export function quotaModal(e?: unknown) { const b = S.billing, why = (e as HttpE
       {T.endsOn ? <button className="optrow" data-act="q-term" onClick={buyTerm}><b>{loc("Semester pass, " + money(T.price), "學期通 " + money(T.price))}</b><span className="small muted">{loc("Every class until " + day(T.endsOn) + ". One payment, and nothing renews.", day(T.endsOn) + "前所有課堂都能錄。一次付清，不會自動續期。")}</span></button> : null}
       <a className="optrow" data-act="q-slides" href="#/new" onClick={() => { closeModal(); nf.mode = "slides"; nf.err = ""; if (R.a === "new") bump(); }}><b>{t("Make a study pack from the slides instead")}</b><span className="small muted">{t("Free, and it needs no recording.")}</span></a>
     </div>
-    <div className="acts between"><a className="text small" href="#/plan" onClick={closeModal}>{t("Recording for your class? That course can be free")}</a><button className="btn plain" data-act="q-later" onClick={closeModal}>{t("Not now")}</button></div></>);
+    <div className="acts between"><a className="text small" href="#/plan" onClick={closeModal}>{t("Recording for your class? That course can be free")}</a><button className="btn plain" data-act="q-later" onClick={closeModal}>{loc("Not now", "先不用")}</button></div></>);
 }
 
 /* ---------- the ways to pay, as cards: "pub" on the public pricing page (prices from CONFIG.PRICING), "app" here ---------- */

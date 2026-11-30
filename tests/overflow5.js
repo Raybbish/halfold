@@ -1,5 +1,6 @@
 // Adapted from tests/original/overflow5.js for the React build (see tests/harness.js). Only how the page is loaded and configured changed; the checks are as they were.
-// Mock mode: look for sideways scrolling and elements hidden under the fixed bars at several phone and tablet widths.
+// Mock mode: look for sideways scrolling and elements hidden under the fixed bars at several phone and tablet widths, on every
+// page (#/review and every lecture tab, Ask included, as on main) and on the billing pages (#/pricing, #/terms, #/plan).
 const { chromium, ORIGIN } = require('./harness');   // was: playwright from /opt/npm-tools
 const FILE = ORIGIN + '/';   // was: 'file://' + argv[2]
 (async () => {
@@ -16,10 +17,11 @@ const FILE = ORIGIN + '/';   // was: 'file://' + argv[2]
     await page.goto(FILE + '#/'); if (zh) await page.selectOption('.lang', zh === 2 ? 'zh-Hans' : 'zh-Hant'); await probe('landing');
     await page.goto(FILE + '#/help'); await probe('help'); await page.goto(FILE + '#/privacy'); await probe('privacy');
     await page.goto(FILE + '#/pricing'); await page.waitForSelector('.pricegrid'); await probe('pricing'); await page.goto(FILE + '#/terms'); await probe('terms');
-    await page.goto(FILE + '#/signin'); await probe('signin'); await page.fill('input[name=code]', 'x'); await page.click('form.auth button'); await page.waitForSelector('.shell'); await probe('home');
+    await page.goto(FILE + '#/signin'); await probe('signin'); await page.fill('input[name=code]', 'x'); await page.click('form.auth button'); await page.waitForSelector('.shell'); await probe('home'); await page.goto(FILE + '#/review'); await probe('review');
     await page.goto(FILE + '#/courses'); await probe('courses'); await page.goto(FILE + '#/course/econ1001'); await probe('course'); await page.goto(FILE + '#/pack/econ1001'); await page.waitForSelector('.page-h'); await page.click('.main .card button.btn.primary'); await page.waitForSelector('.pk', { timeout: 20000 }); await probe('pack');
     await page.goto(FILE + '#/lecture/econ-w9'); await page.waitForSelector('.tabs');
-    for (const i of [1, 2, 3, 4, 5]) { await page.click(`.tabs button:nth-child(${i})`); await probe('lecture tab ' + i); }
+    const nTabs = await page.locator('.tabs button').count();   // Notes, Slides, Transcript, Flashcards, Quiz, Ask
+    for (let i = 1; i <= nTabs; i++) { await page.click(`.tabs button:nth-child(${i})`); await probe('lecture tab ' + i); }
     await page.click('.tabs button:nth-child(1)'); await page.locator('.tools input[name=zh]').check(); await page.locator('.tools input[name=edit]').check(); await probe('edit mode with 中文解釋'); await page.click('.tabs button:nth-child(5)');
     await page.click('.qz .opt:nth-of-type(2)'); await probe('quiz answered');
     await page.goto(FILE + '#/new'); await probe('new'); await page.click('.choice button:nth-child(2)'); await probe('new upload'); await page.click('.choice button:nth-child(1)');
