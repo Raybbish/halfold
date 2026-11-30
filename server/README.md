@@ -26,7 +26,8 @@ npm start                 # http://localhost:8787
 | `npm start` / `npm run dev` | 启动；`dev` 改了代码会自动重启 |
 | `npm test` | 类型检查和全部测试（转写服务和 DeepSeek 用假实现，不花钱） |
 | `npm run invite -- add <code> [名字]` / `new` / `list` | 管理邀请码。一个码就是一个账号；邮箱第一次登录时用一次，绑定后用邮箱登录 |
-| `npm run plan -- list` / `show <邮箱或邀请码>` / `give <邮箱或邀请码> <天数>` | 看每个学生的方案和本月用量；手动给几天 Plus（测试的人，用 FPS、PayMe 转账的人，或补回退款扣掉的天数），不经过 Stripe |
+| `npm run promo -- new <码> --hours N [--until YYYY-MM-DD] [--max N]` / `list` | 活动码：送 N 小时录音时长，新邮箱注册时填在邀请码一栏，或新账号在设置里填；`--until` 是最后一天，`--max` 是最多用几次。学生自己的推广码不用建，第一次看主页时生成 |
+| `npm run plan -- list` / `show <邮箱或邀请码>` / `give <邮箱或邀请码> --hours N` / `give <邮箱或邀请码> --term-until YYYY-MM-DD` | 看每个学生的方案、余额和本周用量；送推广时长，或给学期通到某一天（测试的人，用 FPS、PayMe 转账的人），不经过 Stripe |
 | `npm run costs` | 每堂课的成本，以及 INTEGRATION.md 第 10 节要的数字；补传课件和复习包的成本；同一堂课去重的合并率和每堂课的录音份数 |
 | `npm run feedback` | 学生在课堂页 “What is wrong in these notes?” 里写的反馈，新的在前（`-- --all` 看全部） |
 | `npm run signups` | 每天注册数，填了资料的人数，两个同意各占多少（交接文档第 8 项；`-- --days=90`、`-- --json`，见 API-CHANGES.md 第 14 节） |
@@ -133,7 +134,7 @@ Deepgram 只给英文（`en`）加标点，`multi` 和中文都没有标点，�
 | `CATCHUP_MODEL` | `deepseek-flash` | Catch me up 用的模型，不开思考 |
 | `PUBLIC_URL` | 空 | 前端和 API 不在同一个地址时，回放链接用这个地址开头 |
 
-每天现场录音的分钟数和录音保留多久，现在按学生的方案定，在 `plans.json` 里（见下面“方案和付款”）。快用完时录音页会提醒，用完后停止保存，已保存的部分照常写笔记。
+录音时长和录音保留多久按学生的方案定，在 `plans.json` 里（见下面“方案和付款”）。现场录到时长快用完和用完时录音页会提醒，录音照样继续，结束后整堂写笔记。
 
 现场录音只转写一次（2026-11-19 起）：笔记直接用录音时实时转写的逐字稿，结束后只补转实时没转到的部分（最后几秒、服务商长时间出错时跳过的那段），所以转写费约是上传录音的 1.13 倍（每轮会把上一轮最后 2 秒再送一次）。之前是结束后再整段转写一次，约 2.12 倍，见 DESIGN.md“现场录只转写一次”。`npm run costs` 会列出实测的倍数和 Catch me up 每次的成本。
 
@@ -192,36 +193,30 @@ R2 和每天的备份（`deploy/server/backup.sh`）可以用同一个 bucket：
 
 ## 方案和付款
 
-方案在 [`plans.json`](plans.json)，改了重启生效：
+2026-11-29 起按录音时长收费，规则全文见 [`docs/superpowers/specs/2026-11-29-billing-design.md`](../docs/superpowers/specs/2026-11-29-billing-design.md)。数字都在 [`plans.json`](plans.json)，改了重启生效：
 
-| | Free | Plus（HK$98 买 30 天，或 HK$348 买 120 天） |
-|---|---|---|
-| 每天现场录音 | 90 分钟 | 240 分钟 |
-| 每月课堂（录的和上传的） | 4 | 40 |
-| 每月复习包 | 1 | 不限 |
-| 录音保留 | 30 天 | 一直保留 |
+| | 免费 | 按小时付（`payg`） | 学期通（`term`） |
+|---|---|---|---|
+| 录音时长 | 每周 1.5 小时（`free.weeklyHours`），香港时间周一 0 点补满 | 先用免费时长，超出的每小时 HK$4（`payg.ratePerHour`）从预付的余额扣，每个月最多 HK$118（`payg.monthlyCap`） | HK$398（`term.price`）一次付清，所有课都不用免费时长、不扣余额 |
+| 每周上限 | 没有（免费时长就是上限） | 15 小时（`paid.weeklyHours`） | 15 小时 |
+| 录音保留 | 30 天（`free.audioDays`） | 充值付过一次以后一直保留（只打开没充过：30 天） | 有效期间一直保留 |
 
-**都是一次付清，不自动续费**（2026-11-24 起；之前的按月订阅去掉了）。学生在 Stripe Checkout 付一次钱，买到一段时间；时间到了马上回到 Free，内容都在，付费期间的录音从那天起再留 30 天。没有要取消的东西：付费期间点 Free 只提示哪天结束。付费期内再买同一个方案（比如学期版快到期时再买一个月），天数接在后面，不会浪费。第一次以第四阶段启动之前录的课，从启动那天起算 30 天，不会马上删。
+- 一堂课录到一半时长用完，照样录完、写笔记；超出的从下周的免费时长扣（欠下周）。推广时长（`promo`、`referral`）在每周免费时长之后用，不过期。
+- 复习包、提问、Catch me up、存同学分享的笔记、只有课件的学习包都不算时长，也没有次数限制。写笔记失败的课不算；删课不退。
+- 学期通用到 `term.ends` 里第一个离今天至少 `term.minDays`（28）天的日期。`term.ends` 要按学校的校历填（升序）；一个都不够远时启动会警告，学期通卖不了。
+- 旧格式（有 `plans` 数组、`passes`）启动时报错。数据库里旧的 `passes` 表只读一样：旧通行证结束（或会结束）的那天，那以后录音再留 30 天；旧通行证不算付费。
+- 学期通：`POST /checkout`（`planId: "term"`）开 Stripe Checkout，一次付清，不续费，付完或取消都回到设置页（`#/settings`；前端有了方案页后改成 `#/plan`，`billing.ts` 的 `PAID_RETURN`）。付完（webhook，或学生回来时服务器去问 Stripe）学期通到那天结束；Stripe 后台全额退款或争议输了就马上结束，部分退款不动。同一个学生付了两张时退掉一张，另一张还付着就照样有效；`plan -- give --term-until` 手动给的，退 Stripe 的那张不影响它。
+- 按小时付：先付后用，不存卡，月底不扣钱。学生在 `POST /billing/payg` 打开，`POST /billing/topup` 充 HK$20 到 HK$2000（Stripe Checkout，付完加到余额）。Stripe 后台退款会从余额减掉退的部分；退的钱已经花掉时余额可以是负数，之后免费时长用完不能开始新课，直到再充值。
+- 推广码：学生自己的码（第一次打开主页时生成）和活动码（`npm run promo`）都能在注册时填在邀请码一栏，或新账号在设置里填，送 `promo.bonusHours` 小时；学生的码让他在新用户第一堂课写好后多得 `referral.bonusHours` 小时。
+- 替全班录音：一门课的分享链接被 `classReaders`（5）个登录的同学打开或存了副本，这门课的录音到学期结束不占免费时长、不扣钱，仍算每周 15 小时。
+- 接口的实际行为见 [`API-CHANGES.md`](../API-CHANGES.md) 第 19 节。
 
-**改档位和价格**：只改 `plans.json`，不用动代码，也不用在 Stripe 后台建商品。第一个方案是免费的；后面每个付费方案有自己的额度，和一个或几个 `passes`（每个是设置页上的一张卡片）：
-
-```json
-"passes": [
-  { "id": "plus-month", "name": "Plus for a month", "price": 98, "days": 30 },
-  { "id": "plus-semester", "name": "Plus for a semester", "price": 348, "days": 120 }
-]
 ```
-
-`price` 按 `currency`（港币）算，可以有小数；`days` 是买到的天数；`id` 只用字母、数字、`_`、`-`，方案和卡片的 id 都不能重复。卡片按文件里的顺序显示。已经打开、还没付的 Checkout 按打开时的价格和天数算。旧格式的 `monthly` 和 `pass` 启动时会报错，并说明怎么改。新的卡片名字要在 `src/i18n/zh.ts` 补中文（现在有 “Plus for a month”、“Plus for a semester”）。
-
-**退款**：在 Stripe 后台 → Payments 找到这笔，点 Refund（可以退全额，也可以退一部分）。Stripe 通过 webhook（`charge.refunded`）告诉服务器，服务器**按退回的比例扣掉这笔付款买的天数**：
-
-- 全额退款扣掉全部天数，退一半扣一半（比如学期版用了 60 天后退一半，扣 60 天，正好到今天结束）。
-- 天数从付费期的末尾扣，最早扣到“现在”为止，不会扣到过去：学生马上回到 Free，课都在，录音从退款那天起按 Free 再留 30 天，不会因为退款马上被删。
-- 学生买过几次时只扣被退的那一笔；付费期已经结束的那笔退款不再扣什么。
-- 同一个退款的消息来两次、先后颠倒，都只扣一次。付款的消息漏了、学生也没回来过，退款到的时候服务器先去 Stripe 查这笔付款，补记上再扣，学生不会在退款后又拿到这段时间。
-- 学生向银行争议（dispute）这笔付款、我们输了（`charge.dispute.closed`，状态 `lost`）算全额退款；赢了不变。
-- 退一部分只是想补偿、不想缩短时间的话，退款后用 `npm run plan -- give <邮箱> <天数>` 补回。退款失败（很少见，Stripe 会发邮件）时扣掉的天数也这样补。
+npm run plan -- list                                   每个学生：方案、学期通到哪天、余额
+npm run plan -- show <邮箱|邀请码>                       本周已录和免费剩余、本月付费、推广时长、学期通录了多久
+npm run plan -- give <邮箱|邀请码> --hours 2             送 2 小时推广时长
+npm run plan -- give <邮箱|邀请码> --term-until 2027-05-28   学期通到那天结束（FPS、PayMe 付款的人；早于今天的日期就是结束）
+```
 
 **接 Stripe（测试模式，不会扣真钱）**：
 
@@ -235,7 +230,7 @@ R2 和每天的备份（`deploy/server/backup.sh`）可以用同一个 bucket：
    没配 webhook 时，付款在学生回到设置页时也能生效（服务器会去问 Stripe），但退款、争议和晚到账的付款要靠 webhook。
 5. 重启。测试卡号 `4242 4242 4242 4242`，任意未来日期和 CVC。退款在 Dashboard → Payments 里点，或 `stripe refunds create --payment-intent pi_...`。
 
-没设 `STRIPE_SECRET_KEY` 时，设置页照样显示方案，点 “Choose this plan” 提示付款还没开通、没有扣费。
+没设 `STRIPE_SECRET_KEY` 时，设置页照样显示方案。
 
 ## 最后一次端到端检查
 
@@ -275,14 +270,13 @@ R2 和每天的备份（`deploy/server/backup.sh`）可以用同一个 bucket：
 设置、方案和付款（第四阶段，`ST`）
 
 - [ ] 设置页改名字、上课语言、中文解釋默认、繁／简，刷新后还在。
-- [ ] 方案卡片：Free 显示 “Your plan”，用量条是 90 分钟。
-- [ ] Free 的限制：本月第 5 堂课、第 2 个复习包被拒绝，提示写着 Plus 和下个月 1 号。（省钱的试法：先把 `plans.json` 里 Free 的 `lecturesPerMonth` 临时改成 1 再重启，试完改回。）
-- [ ] 买 Plus for a month：测试卡付款，回到设置页是 Plus for a month，“Paid until …”，学期版卡片写着 “Adds 120 days after …”，用量条 240 分钟。
-- [ ] 选 Free：提示哪天结束、不会续费，没有跳去 Stripe。
-- [ ] 再买学期版：“Paid until …” 往后推 120 天。
-- [ ] 在 Stripe 后台把学期版那笔退一半：“Paid until …” 提前 60 天；再退剩下的：回到一个月的那张卡片，提前的正好是 120 天。
-- [ ] 另一个学生买学期版，用支付宝或微信支付的测试付款：显示 “Paid until …”。全额退款：马上回到 Free，课都在，录音显示保留到 30 天后。
-- [ ] `npm run plan -- list` 看到两个人的方案。
+- [ ] 方案卡片：Free 和 Semester pass 两张，Free 显示 “Your plan”；Semester pass 写着到哪天（要先在 `plans.json` 的 `term.ends` 填日期）。点它在测试模式下付一次，回来后 `billing.plan` 是 `term`。
+- [ ] 充值：`POST /billing/topup` 充 HK$50，付完 `billing.payg.balance` 是 50；录一堂超出免费时长的课，余额按每小时 HK$4 减少。
+- [ ] 退款：在 Stripe Dashboard 对学期通全额退款，几秒后回到 Free；对充值退款，余额减少。
+- [ ] 免费时长：录或传一堂课后主页的 `billing.free.leftSeconds` 少了这么多；用完后新建录音的课被拒绝（402），只有课件的学习包照样能做。（省钱的试法：先把 `plans.json` 里 `free.weeklyHours` 临时改成 0.05 再重启，试完改回。）
+- [ ] 现场录到免费时长快用完：录音页提示还剩几分钟；用完时再提示一次，录音照样继续，结束后笔记是全部的。
+- [ ] `npm run plan -- give <学生> --term-until <日期>`：主页 `billing.plan` 是 `term`，设置页 Semester pass 显示 “Your plan”，录的课不扣免费时长。
+- [ ] `npm run plan -- list` 看到两个人的方案，`show` 看到本周用量。
 
 最后：`npm run costs` 看这次一共花了多少。
 
@@ -332,7 +326,6 @@ test/fixtures/     Chrome 录下的真实分段（webm 和 MP4），见其中的
 - FPS、PayMe 付款：Stripe 不支持，要另接 Airwallex 或 PayMe for Business。现在可以收转账后用 `npm run plan -- give` 手动开通。
 - Google 登录、学校单点登录。
 - 方案卡片的中文：后端不知道学生的界面语言。
-- 设置页上“Your plan”那张卡片没有按钮：想在到期前再买同一张（比如再买一个月），现在要选同一方案的另一张卡片。服务器已经接受同一张卡片（天数接在后面），等定价页重做时在前端加一个按钮即可。
 - 服务器端的退出登录：前端的 Sign out 只清本机；token 90 天不用自动失效。
 - 首页的本周统计（`week`）：学习进度和测验分数已经存了，但“本周”“已掌握的闪卡”“平均分”怎么算还没定，不给时前端不显示这一栏。
 - 分享页的录音（4.3）：默认不带，要带是产品和合规上的决定。

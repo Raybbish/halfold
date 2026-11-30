@@ -317,9 +317,10 @@ export interface TestServer {
   close(): void;
 }
 
-/* The free plan as phases 1 to 3 behaved: 240 live minutes a day, no other limit, recordings kept for good. The tests of
-   those phases run on it; the tests of plans (billing.test.ts) use plans.json as committed (realPlans). */
-export function openPlans(p: Config["plans"]) { Object.assign(p.plans[0], { dailyLiveMinutes: 240, lecturesPerMonth: null, packsPerMonth: null, audioDays: null }); }
+/* Billing out of the way, as phases 1 to 3 behaved: a thousand hours of free time a week (and for paid plans), recordings
+   kept for good. The tests of those phases run on it; the tests of billing (billing.test.ts) use plans.json as committed
+   (realPlans). */
+export function openPlans(p: Config["plans"]) { p.free.weeklyHours = 1000; p.paid.weeklyHours = 1000; p.free.audioDays = null; }
 
 /* plans: changes to the plans for this test. payments: false = no Stripe key; a Payments object = that one instead of
    StubPayments (the real StripePayments against a fake Stripe server). links: false = no yt-dlp on the machine. */
@@ -334,10 +335,10 @@ export function setup(o: { env?: Record<string, string>; media?: Media; slides?:
   const files = createFileStore(config, store), media = o.media || new StubMedia(), stt = new StubStt(), notes = new StubNotes();
   const slides = o.slides || (async () => [{ n: 1, text: "Course admin\nMidterm" }, { n: 2, text: "Opportunity cost\nThe value of the next best alternative" }]);
   const links = new StubLinks(), linksOn = o.links !== false;
-  const pipeline = new Pipeline({ config, store, files, media, stt, notes, slides, links: linksOn ? links : null });
-  const live = new LiveTranscriber({ config, store, files, media, stt }), catchUp = new StubCatchUp(), ask = new StubAsk(), explain = new StubExplain(), packs = new ReviewPacks({ config, store, notes });
   const payments = new StubPayments(), mailer = new StubMailer();
   const billing = new Billing({ config, store, payments: o.payments === false ? null : typeof o.payments === "object" ? o.payments : payments });
+  const pipeline = new Pipeline({ config, store, files, media, stt, notes, slides, links: linksOn ? links : null, meter: billing });
+  const live = new LiveTranscriber({ config, store, files, media, stt }), catchUp = new StubCatchUp(), ask = new StubAsk(), explain = new StubExplain(), packs = new ReviewPacks({ config, store, notes });
   const app = createApp({ config, store, files, media, jobs: pipeline, live, catchUp, ask, explain, packs, billing, mailer, links: linksOn ? links : null });
   const call: TestServer["call"] = async (method, p, c = {}) => {
     const headers: Record<string, string> = { ...(c.headers || {}) };

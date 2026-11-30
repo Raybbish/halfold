@@ -38,7 +38,25 @@ export function monthOf(at: Date, timeZone: string) {
   return { start: startOfDay(first, timeZone), next };
 }
 
+/* "YYYY-MM-DD" plus days. */
+export function addDays(ymd: string, days: number) {
+  const d = new Date(ymd + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
 /* "1 Dec" for a "YYYY-MM-DD"; with the year ("14 Dec 2026") when asked. */
 export function shortDate(ymd: string, withYear = false) {
   return new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short", ...(withYear ? { year: "numeric" } : {}) }).format(new Date(ymd + "T00:00:00Z"));
+}
+
+/* The Monday of the week an instant falls in, in the time zone ("YYYY-MM-DD"). Free time is counted per such week. */
+export function weekOf(at: Date, timeZone: string) {
+  const d = new Date(localDate(at, timeZone) + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7);   // getUTCDay: Sunday 0 -> 6 days back, Monday 1 -> 0
+  return d.toISOString().slice(0, 10);
+}
+
+/* The month an instant falls in, in the time zone ("YYYY-MM"). The monthly ceiling is counted per such month. */
+export function monthKey(at: Date, timeZone: string) {
+  return localDate(at, timeZone).slice(0, 7);
 }

@@ -1,7 +1,7 @@
 /* Settings, read once from the environment (server/.env, see .env.example). Every value has a default except the API keys. */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadPlans, type PlanBook } from "./plans";
+import { loadPlans, type PriceBook } from "./plans";
 import type { R2Settings } from "./r2";
 import { ASSEMBLYAI_PRICES } from "./stt/assemblyai";
 
@@ -57,7 +57,7 @@ export interface Config {
   };
   mail: { resendKey: string; from: string; apiBase: string };
   stripe: { secretKey: string; webhookSecret: string; apiBase: string; allowLive: boolean };
-  plans: PlanBook;                    // plans.json: what each plan allows and costs; the daily live limit and how long recordings are kept
+  plans: PriceBook;                   // plans.json: weekly free time, pay as you go, the semester pass, how long recordings are kept
   retired: string[];                  // settings in the environment that plans.json replaced (a warning at start)
   pipelineConcurrency: number;
   links: { ytdlp: string; downloadMs: number; concurrency: number };   // video links: the yt-dlp program, how long one download may take, downloads at once

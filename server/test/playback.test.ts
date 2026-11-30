@@ -78,7 +78,7 @@ test("a link that is changed, expired, for another lecture, or of a deleted lect
 });
 
 test("a plan that keeps recordings 30 days: keptUntil and audioDays; past the date the recording is deleted and detail.audio is expired", async t => {
-  const s = setup({ plans: p => { p.plans[0].audioDays = 30; } }); t.after(() => s.close());
+  const s = setup({ plans: p => { p.free.audioDays = 30; } }); t.after(() => s.close());
   const token = await s.signIn(), { id, audio } = await readyLecture(s, token);
   const today = localDate(new Date(), s.config.timezone);
   assert.equal(audio.keptUntil, addDays(today, 30));

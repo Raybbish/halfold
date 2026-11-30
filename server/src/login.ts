@@ -2,15 +2,17 @@
    student's address, and POST /session with that code signs them in. An address Halfold has not seen yet also needs
    an invite code the first time: the address is then bound to that code's account for good. That is how students of
    phases 1 to 3 keep their lectures: they enter their old invite code once, with their email. One invite code is still
-   one account, so a code works for one address only.
+   one account, so a code works for one address only. A student's promo code or a campaign code works in the same box
+   for a new address too (promo.ts): it makes a new account, and one such code can make many.
    SIGN_IN=invite: the invite code alone, as in phases 1 to 3 (POST /session {inviteCode, name}).
    Wrong codes and invite codes are 401 and 403 with a message; the sign-in page shows it as it is (http.ts: public calls). */
 import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import { Hono } from "hono";
 import type { SessionReply } from "../../src/types";
 import type { UserRow } from "./db";
-import { fail, jsonBody } from "./http/errors";
+import { fail, HttpError, jsonBody } from "./http/errors";
 import { codeMail } from "./mail";
+import { findPromo, normPromo, usePromo } from "./promo";
 import { str, type AppEnv, type Deps } from "./routes";
 
 const MAX_TRIES = 5;                  // wrong codes before the code stops working
@@ -77,9 +79,22 @@ export function loginRoutes(deps: Deps) {
     if (!user) {
       /* The code is right but the address is new: the code stays valid, so the student can send it again with an invite code. */
       if (!invite) fail(403, NEW_ADDRESS);
-      const owner = store.userByCode(invite) ?? fail(403, "That invite code is not valid.");
-      if (owner.email || !store.bindEmail(owner.id, email)) fail(403, "That invite code is already used with another email address.");
-      user = store.user(owner.id)!;
+      const owner = store.userByCode(invite);
+      if (owner) {
+        if (owner.email || !store.bindEmail(owner.id, email)) fail(403, "That invite code is already used with another email address.");
+        user = store.user(owner.id)!;
+      } else {
+        /* Not an invite code: a student's promo code or a campaign code also lets a new address in, as a new account of
+           its own (one code, many accounts). The account and the code's time are made together or not at all. A code
+           that cannot be used after all (used up meanwhile) is the same 403; any other fault is a 500, logged. */
+        const invalid = (): never => fail(403, "That invite code is not valid.");
+        if (!findPromo(store, config.plans, invite, new Date(), config.timezone)) invalid();
+        let made: UserRow;
+        try { made = store.atomic(() => { const u = store.createEmailUser(email, name); usePromo(store, config.plans, u.id, invite, new Date(), config.timezone); return u; }); }
+        catch (e) { if (e instanceof HttpError) return invalid(); throw e; }
+        console.log(`[billing] new account ${made.id} made with promo code ${normPromo(invite)}`);
+        user = made;
+      }
     }
     store.dropLoginCode(email);
     return c.json(signedIn(user, name));

@@ -278,6 +278,8 @@
 
 这一节有一处前端改动（登录页），其余都是现有接口的实际行为。
 
+> 2026-11-29 起 `getPlans`、`startCheckout`、“方案的限制”三小节讲的方案、付款和额度已经换掉，以第 19 节为准；这里留着当时的样子。登录和 `updateSettings` 照旧。
+
 ### 登录：邮箱验证码（前端有改动）
 
 后端默认 `SIGN_IN=email`：学生填邮箱，收到 6 位数的码，用码登录。邮箱第一次登录还要填一个邀请码，邮箱从此绑定到这个邀请码的账号。第一到三阶段的老用户填一次原来的邀请码，课都还在。一个邀请码只能绑一个邮箱。
@@ -297,7 +299,7 @@
 后端的回复：
 
 - `POST /session/code`：邮箱格式不对 400；设了 `EMAIL_DOMAINS` 而邮箱不在其中 400；同一邮箱一分钟内再要 429（`A code was sent to this address less than a minute ago. ...`），一小时内超过 5 次 429；所有邮箱一小时内合计超过 `LOGIN_CODES_PER_HOUR` 429；发信失败 502。
-- `POST /session`：码不是 6 位数 400；码错 401（`That code is not right. ...`），错 5 次码作废；码过期（默认 10 分钟）401。码对但邮箱是新的、又没给邀请码：403（`This email is new to Sidenote. Enter your invite code ...`），码仍然有效，前端带上邀请码再发一次即可。邀请码无效 403；邀请码已经绑了别的邮箱 403。
+- `POST /session`：码不是 6 位数 400；码错 401（`That code is not right. ...`），错 5 次码作废；码过期（默认 10 分钟）401。码对但邮箱是新的、又没给邀请码：403（`This email is new to Sidenote. Enter your invite code ...`），码仍然有效，前端带上邀请码再发一次即可。邀请码无效 403；邀请码已经绑了别的邮箱 403。`inviteCode` 不是邀请码时，会当成学生的推广码或活动码：有效就新建一个账号绑上这个邮箱，并用掉这个码（送时长，一个码可以注册很多人）；码不存在、过期或用满回同样的 403 `That invite code is not valid.`。`SIGN_IN=invite` 不认推广码。
 - 旧页面只发 `{ inviteCode, name }` 时回 400，提示刷新页面。
 - 登录 90 天不用（`SESSION_DAYS`）就失效，回 401，前端按原规则跳到登录页。
 
@@ -744,3 +746,119 @@
 - 只有课件的学习包（时间是 `null`）、正在重写的笔记、补传课件对齐中、还在录音的课。
 
 `search.test.ts` 没改，第 4 节的回复照旧。
+
+## 19. 按每周时长收费（2026-11-29，服务器）
+
+规则和设计见 `docs/superpowers/specs/2026-11-29-billing-design.md`；服务器怎么做的见 `server/DESIGN.md` 的“按每周时长收费”；设计师的前端怎么读见 `.claude/handoff-2026-11-26/INTEGRATION.md` 0.0 节和 3.6 节。这一步只改服务器，现在的前端照旧能用。
+
+**这一节代替第 8 节里的方案、额度和付款**：Free/Plus 两档、`plus-month`、`plus-semester`、每月几堂课、每天现场几分钟、每月复习包、按退回比例扣天数，都没有了。第 8 节的登录、`updateSettings` 照旧。
+
+### 规则一览
+
+| | 免费 | 按小时付 | 学期通 |
+|---|---|---|---|
+| 录音时长 | 每周 1.5 小时，香港时间周一 0 点补满 | 先用免费时长，超出的每小时 HK$4，从预先充的余额扣；一个自然月最多 HK$118 | HK$398 一次付清，用到学期最后一天；不用免费时长，不扣余额 |
+| 每周上限 | 没有（免费时长就是上限） | 15 小时 | 15 小时 |
+| 录音保留 | 30 天 | 充值付过一次以后一直保留（只打开、从没充值成功过：和免费一样 30 天） | 有效期间一直保留 |
+
+- 不存卡，不自动续费，月底不扣钱。
+- 录到一半时长用完，这堂课照样录完、写笔记；超出的从下周的免费时长扣（“欠下周”）。
+- 复习包、提问、Catch me up、存同学分享的笔记、只有课件的学习包都不算时长，也没有次数限制。
+- 推广时长（用推广码、推荐别人）在每周免费时长之后用，周一不清零。
+- 一门课的读者够 5 个，这门课的录音到学期结束不占免费时长、不扣钱，但仍算每周 15 小时。
+- 写笔记失败的课不算（重试成功后才算，只算一次）；删课不退。
+
+### `GET /home` 的 `billing`
+
+格式照 INTEGRATION 3.6（`src/types.ts` 的 `BillingView`），每个数都由服务器算好。秒是整数；钱是港币数，一位小数；日期 `YYYY-MM-DD`，香港时间。
+
+| 字段 | 意思 |
+|---|---|
+| `plan` | `free`、`payg`（按小时付开着）或 `term`（学期通有效）。学期通优先 |
+| `currency` | 符号 `"HK$"` |
+| `free.weeklySeconds` | 每周免费时长，5400 |
+| `free.leftSeconds` | 本周还剩：已扣掉上周欠的，**包括**没用完的推广时长；正在录、正在写笔记的课也算进去。用完后是 0，不会是负数（欠下周的部分看 `resetsOn`） |
+| `free.bonusSeconds` | 没用完的推广时长 |
+| `free.resetsOn` | 免费时长回来的那个周一：一般是下周一；欠的超过一周的免费时长时（比如一堂 3 小时的课），是再往后第一个还有免费时长的周一。402 的 `message` 写的也是这一天 |
+| `paid.weeklySeconds` | 付费每周上限，54000 |
+| `paid.usedSeconds` | 本周所有要算时长的课的秒数 |
+| `payg.ratePerHour` / `payg.monthlyCap` | 4 / 118 |
+| `payg.monthSeconds` / `payg.monthAmount` | 本月从余额付的秒数 / 本月扣的钱 |
+| `payg.billOn` | 这个月最后一天 |
+| `payg.method` | 按小时付开着是 `"balance"`，否则 `null` |
+| `payg.cardLast4` | 永远 `""`（不存卡） |
+| `payg.balance` | 余额（只有退款才会变成负数） |
+| `payg.topUpOptions` | `[50, 118, 236]` |
+| `term.price` | 398 |
+| `term.endsOn` | 学期通有效时是学生自己那张的最后一天；否则是现在买的学期通会到的那天；没有可卖的日期时 `null` |
+| `classReaders` | 5：够这么多读者，课免费 |
+| `classFree` | 学生分享过的课程（课下有 `share_id` 的课）各一项 `{ courseId, code, readers, needed, free }`：`readers` 是这个学期里的读者数，`needed` 是 `classReaders`，`free` 是够了 |
+| `promo` | `{ applied, bonusSeconds }`：用过的码或 `null`；一个推广码给的时长，10800 |
+| `referral` | `{ code, signups, paid, earned, sharePct, bonusSecondsPerSignup }`：`code` 是学生自己的推广码（6 位大写字母和数字，第一次读到时生成）；`signups` 用过他的码的人数；`paid` 其中充值过或买过学期通的人数；`earned` 和 `sharePct` 现在是 0（不分钱）；`bonusSecondsPerSignup` 3600 |
+
+### 402 和 429 带 `reason`
+
+`POST /lectures`（`record`、`tab`、`upload`、`link`；`slides` 不拦）、`POST /lectures/:id/recording`（文件传完时，包括学习包补录音）、`POST /lectures/:id/link` 不能开始时回 `{ message, reason }`：
+
+| 状态 | `reason` | 什么时候 |
+|---|---|---|
+| 402 | `free_quota` | 免费方案，本周免费时长和推广时长用完。`message` 写了哪天补满 |
+| 402 | `balance_empty` | 按小时付，免费时长用完、余额为 0、本月还没到封顶 |
+| 429 | `weekly_cap` | 学期通或按小时付，本周已录满 15 小时（替全班免费的课也算）；免费方案的学生在替全班免费的课里也一样。`message` 写了下周一恢复；替全班免费的课里说的是 “… a week Halfold allows, courses you record for your class included.”，不说 “paid plans” |
+
+`payment_due` 不会出现（不存卡、不在月底扣钱）。以前的 429（“每月 4 堂”“今天的录音分钟用完”“每月 1 个复习包”）都没有了。
+
+### 现场录：不再因为时长停录
+
+分段的回复里，快用完前 5 分钟和用完时各有一条 `kind: "Recording"` 的提示，说这堂课照样录完、多出来的怎么算（免费：从下周免费时长扣；按小时付：余额用完后从下周免费时长扣；每周上限：照常算，替全班免费的课说这堂课照样免费）。用完以后分段照样收。只有录音超过 `MAX_UPLOAD_MB` 还是回 410。
+
+正在录、正在写笔记的课都算进 `free.leftSeconds` 和开课时的检查：现场录按收到的音频，上传的课从文件传完那一刻起按文件的长度（不用等写笔记），所以两个长文件不能同时用掉最后几分钟。替全班免费的课正在录时不占免费时长，只算每周 15 小时。
+
+### 旧的 `usage`（给现在的设置页）
+
+`minutesToday` 照旧；`minutesLimit` 固定 1440（一天，等于不拦）；不再给 `lecturesThisMonth`、`lecturesLimit`；`audioDays` 只在录音不是一直保留时给（和 `detail.audio.keptUntil` 一致：学期通有效、或按小时付开着且充值付过，才不给）。前端换成方案页后去掉。
+
+### `GET /plans`、`POST /checkout`（学期通）
+
+- `GET /plans`：两张卡片 `free`（Free）和 `term`（Semester pass，“HK$398 until <日期>”）。`current` 学期通有效时是 `term`，否则 `free`（按小时付也是 `free` 那张）。卡片上的句子是新的，`src/i18n/zh.ts` 里还没有它们的中文，中文界面显示英文原句。
+- `POST /checkout`：`{ planId: "term" }` 回 `{ url }`，Stripe Checkout 买学期通，付款后（成功或取消）都回到 `<站点>/#/settings`（现在的前端没有 `#/plan`；加方案页的前端 PR 把它改成 `#/plan`，在 `server/src/billing.ts` 的 `PAID_RETURN`）。金额 HK$398，商品名 “Halfold semester pass, until <日期>”，到的是第一个离今天至少 28 天的学期最后一天（`plans.json` 的 `term.ends`、`term.minDays`）。没配 Stripe key 时 `{ url: null }`。学期通还在时 409（说明到哪天；不接在后面，免得付两次）；`term.ends` 里没有可用的日期时 409。其他 `planId`（包括旧的 `plus-month`）404。
+- 付完（webhook，或回到页面时 `GET /home`、`GET /plans` 去问 Stripe）学期通到那天香港时间 23:59:59。
+- 退款：在 Stripe 后台全额退款或争议输了，学期通马上结束；部分退款不动。结束后回到免费，或按小时付（如果开着）。同一个学生付了两张学期通（同一天的付了两次，比如慢的付款方式晚到）时，退掉其中一张，另一张还在付着的照样有效（到它自己那天）；`npm run plan -- give --term-until` 手动给的学期通，退 Stripe 的那张不影响它。
+
+### 按小时付：`POST /billing/payg`、`DELETE /billing/payg`、`POST /billing/topup`
+
+先付后用：不存卡、月底不扣钱，录音从预先充进去的余额扣。
+
+- `POST /billing/payg {method}`：`method` 是 `"balance"`（或不给）时打开按小时付，回 `{ url: null }`（余额为 0 也能打开，之后再充值）。其他值（比如 `"card"`）回 400：“Pay as you go works by adding money first: choose Add money.”。已经开着再开不变。
+- `DELETE /billing/payg`：关掉，回 204。余额留着，再打开还能用；关掉期间录音不扣余额，和免费方案一样。关掉那天起录音再留 30 天，之后再关一次不会把这一天往后挪。
+- 录音一直保留要按小时付开着、而且至少有一次充值付成功了：只打开、没充过钱的，录音和免费方案一样留 30 天（打开不花钱，不能光靠它让录音一直留着）。
+- `POST /billing/topup {amount}`：`amount` 是港币整数，HK$20 到 HK$2000（`payg.minTopUp`、`payg.maxTopUp`），不是整数、是字符串或超出范围回 400（“Choose a whole amount from HK$20 to HK$2000.”）。回 `{ url }`：Stripe Checkout，商品名 “Halfold balance, HK$118”，付完或取消都回到 `<站点>/#/settings`（和学期通一样，前端 PR 改成 `#/plan`）；没配 Stripe key 时 `{ url: null }`；Stripe 连不上 502。打开 Checkout 的同时打开按小时付。同一个学生之前还开着的 Checkout（包括学期通的）会先关掉，只有最新的能付。
+- 进账：付完（webhook，或回到页面时去问 Stripe）余额加上这次的金额，同一个 Checkout 不管 Stripe 说几次只加一次。慢的付款方式（`payment_status: "unpaid"`）等 `checkout.session.async_payment_succeeded` 才加；失败或过期的不加。
+- 扣钱：免费时长和推广时长先用，超出的每小时 HK$4，按分四舍五入；一个自然月（香港时间）扣到 HK$118 为止，之后那个月的录音不要钱。余额不够时扣到 0，剩下的秒数和免费方案一样从下周的免费时长扣。写笔记失败的课把钱退回余额，重试成功后只扣一次。
+- 退款：在 Stripe 后台对一笔充值退款（全额或部分，几次都行），余额减去这次新退的部分；同一个通知来两次、先到的是后一次退款都只算一次。争议输了算退回剩下的全部。退的钱已经花掉时余额会变成负数（只有退款会这样，服务器记一行警告），之后免费时长用完就不能开始新课，直到再充值。
+
+### `POST /billing/promo`
+
+body `{ code }`（不分大小写，空格去掉），成功回 `{ billing }`（同 `GET /home` 的 `billing`），给这个账号加 `promo.bonusHours`（3 小时；活动码按它自己的时长）。每个账号一次（注册时已经用了推广码的也算）。4xx 带 `message`：
+
+| 状态 | 什么时候 |
+|---|---|
+| 404 | 码不存在；活动码过期或用满 |
+| 409 | 这个账号已经用过码；账号不是新账号（`signed_up_at` 超过 14 天，或为空的老账号） |
+| 400 | 自己的码 |
+
+推广码的主人在这个新用户第一堂算时长的课写好笔记后多 1 小时（只给一次；只有课件的学习包不算）。
+
+### `POST /session`：推广码也能当邀请码
+
+`inviteCode` 不是邀请码时，会当成学生的推广码或活动码（第 8 节）：有效就新建一个账号绑上这个邮箱，同时用掉这个码（加时长、记下推荐人）；一个码可以注册很多人。码不存在、过期或用满，回同样的 403 `That invite code is not valid.`。注册时用过码的账号，之后 `POST /billing/promo` 回 409。
+
+### `GET /shared/:id`、`POST /shared/:id/save`：记读者
+
+带了有效的 `Authorization: Bearer` token、而且不是这堂课的主人时，把这个账号记为这门课的读者（每个账号每个学期一次）；`POST /shared/:id/save` 也记。token 无效或过期当作没带，不回 401。回复内容不变，不带读者信息。读者够 `classReaders` 个，这门课的录音到学期结束不占免费时长、不扣钱，仍算每周 15 小时。下个学期读者重新数。
+
+### 上线前
+
+- `server/plans.json` 的 `term.ends` 要填学校校历里每个学期的最后一天（升序）；没有一个离今天至少 28 天的，启动时警告，学期通卖不了。
+- 以前买过通行证的学生（旧的 `passes` 表）：现在是免费方案，但录音从旧通行证结束那天（还没到的话就是会结束的那天）起再留 30 天，所以上线时启动的清理不会删掉他们付费期间录的课。
+- 要在 Stripe 测试模式里真的走一遍：充值、学期通、退款（自动测试用的是假 Stripe）。

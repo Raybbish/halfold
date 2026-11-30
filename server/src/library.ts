@@ -37,6 +37,10 @@ export function sharedRoutes(deps: Deps) {
     if ((!l || !detail) && id === EXAMPLE_ID) return c.json<SharedReply>(exampleNotes());
     if (!l || !detail) fail(404, NOT_SHARED);
     const course = store.courseById(l!.course_id), owner = store.user(l!.user_id);
+    /* A signed-in reader counts toward the course being free to record (billing classFree); a bad or expired token is
+       no token, never a 401 here, and the reply is the same for everyone. */
+    const m = /^Bearer\s+(\S+)$/i.exec(c.req.header("authorization") || ""), reader = m ? store.userByToken(m[1], config.login.sessionDays) : undefined;
+    if (reader && reader.id !== l!.user_id) deps.billing.readerCame(l!.course_id, reader.id);
     /* No recording (INTEGRATION.md 4.3: the shared page plays none), nor the video link it came from, and not the owner's
        progress or marks from class (notes typed in class among them): detail is the notes as stored, without the owner's
        stars and what Halfold wrote before the owner's edits (notes/edits.ts publicPoint). The lecture goes by the share
@@ -52,7 +56,7 @@ export function sharedRoutes(deps: Deps) {
 }
 
 export function libraryRoutes(deps: Deps) {
-  const { config, store, files, jobs, live, packs, billing } = deps;
+  const { config, store, files, jobs, live, packs } = deps;
   const r = new Hono<AppEnv>();
   const mine = (c: Context<AppEnv>) => store.userLecture(c.get("user").id, c.req.param("id")!) ?? fail(404, "This lecture does not exist.");
   const myCourse = (c: Context<AppEnv>) => store.course(c.get("user").id, c.req.param("id")!) ?? fail(404, "This course does not exist.");
@@ -125,6 +129,7 @@ export function libraryRoutes(deps: Deps) {
     if ((!src || !detail) && c.req.param("id") === EXAMPLE_ID) fail(409, EXAMPLE_NOT_SAVED);
     if (!src || !detail) fail(404, NOT_SHARED);
     if (src!.user_id === user.id) return c.json<Lecture>(view(src!));
+    deps.billing.readerCame(src!.course_id, user.id);   // saving counts as reading (billing classFree)
     const have = store.copyOf(user.id, src!.id);
     if (have) return c.json<Lecture>(view(have));
     const from = store.courseById(src!.course_id)!, key = (code: string) => code.toLowerCase().replace(/\s+/g, "");
@@ -193,12 +198,10 @@ export function libraryRoutes(deps: Deps) {
       exam: mixQuiz(pack.exam)
     });
   });
-  /* Starts making the pack (again), unless it is being made. -> {status} */
+  /* Starts making the pack (again), unless it is being made. -> {status}. Not limited: review packs use no recording
+     time (billing by weekly free time, 2026-11-29). */
   r.post("/courses/:id/review-pack", c => {
     const course = myCourse(c);
-    /* A new pack made from notes counts against the plan's review packs a month (plans.json). Asking again while one is
-       being made, or for a course with no notes yet (an empty pack), does not. */
-    if (store.pack(course.id)?.status !== "processing" && notedLectures(store, course.id).length) billing.checkPack(c.get("user").id);
     packs.start(course.id);
     return c.json({ status: store.pack(course.id)?.status === "ready" ? "ready" : "processing" });
   });

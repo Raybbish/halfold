@@ -5,11 +5,15 @@
    With R2 set, the recording of a lecture with notes is in the bucket (files.ts): the same link then answers with a
    redirect to a presigned R2 link that works until this one expires. R2 answers Range itself, and the server does not
    carry the audio. The link the front end gets does not change.
-   How long recordings are kept depends on the student's plan (plans.json audioDays, INTEGRATION.md 4.4): null keeps
-   them for good and sends neither field; N keeps them N days (detail.audio.keptUntil), then the files are deleted and
-   detail.audio is {expired: true}. The N days count from the day of the lecture, but never from before the student's
-   paid time ended (a lapsed plan: its recordings stay N more days) or before plans began on this server. Only lectures
-   with notes lose their recording: a failed or unfinished lecture still needs it to write the notes. */
+   How long recordings are kept (INTEGRATION.md 4.4): while the student pays (a semester pass that runs, or pay as you go
+   turned on once a top up has been paid: billing.ts keepsForGood), for good, and neither field is sent. Otherwise,
+   plans.json free.audioDays: null keeps them for good too; N keeps them N days (detail.audio.keptUntil), then the files
+   are deleted and detail.audio is {expired: true}. The N days count from the day of the lecture, but never from before
+   the student's paid time last ended (its recordings stay N more days, billing.ts paidEnd), before an old pass of
+   before 2026-11-29 ended or ends (the passes table: such a student is not paid now, but what they recorded on it keeps
+   its N days from then, so the sweep at the first start of this billing does not delete it), or before plans began on
+   this server. Only lectures with notes lose their recording: a failed or unfinished lecture still needs it to write
+   the notes. */
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import { Readable } from "node:stream";
@@ -19,7 +23,7 @@ import type { Config } from "./config";
 import type { LectureRow, Store } from "./db";
 import type { FileStore, Moved } from "./files";
 import type { Billing } from "./billing";
-import { localDate } from "./time";
+import { addDays, localDate } from "./time";
 
 export const AUDIO = "audio.m4a";
 
@@ -37,21 +41,18 @@ export function linkIsValid(store: Store, id: string, exp: string | undefined, s
   return want.length === got.length && timingSafeEqual(want, got);
 }
 
-/* "YYYY-MM-DD" plus days. */
-export function addDays(ymd: string, days: number) {
-  const d = new Date(ymd + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
+export { addDays };
 
 type Keep = { config: Config; store: Store; billing: Billing };
 
 /* The last day the recording is kept, in the students' time zone; null when kept for good. */
 export function keptUntil(d: Keep, l: LectureRow, now = new Date()) {
-  const ent = d.billing.entitlement(l.user_id, now), days = ent.tier.audioDays;
-  if (days === null) return null;
+  const days = d.config.plans.free.audioDays;
+  if (days === null || d.billing.keepsForGood(l.user_id, now)) return null;
   const tz = d.config.timezone;
   let from = localDate(new Date(l.created_at), tz);
-  for (const at of [d.store.plansSince(), ent.paidEnd]) if (at) { const day = localDate(new Date(at), tz); if (day > from) from = day; }
+  for (const at of [d.store.plansSince(), d.billing.paidEnd(l.user_id, now), d.store.oldPassUntil(l.user_id)])
+    if (at && !Number.isNaN(Date.parse(at))) { const day = localDate(new Date(at), tz); if (day > from) from = day; }
   return addDays(from, days);
 }
 
@@ -66,7 +67,7 @@ export function audioView(d: Keep & { files: FileStore }, l: LectureRow, now = n
 /* Deletes the recordings of lectures with notes whose keep date has passed. Runs at start and every few hours. */
 export async function sweepAudio(d: Keep & { files: FileStore }, now = new Date()) {
   const { config, store, files } = d;
-  if (config.plans.plans.every(p => p.audioDays === null)) return 0;
+  if (config.plans.free.audioDays === null) return 0;
   const today = localDate(now, config.timezone);
   let n = 0;
   for (const l of store.readyLecturesWithAudio()) {

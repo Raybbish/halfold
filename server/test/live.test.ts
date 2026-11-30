@@ -217,28 +217,70 @@ test("a chunk that never arrived: the recording is joined without it, and a fail
   assert.equal(s.store.lecture(id)!.status, "ready");
 });
 
-test("the daily limit: a warning near the end, an alert when it is reached, then 410; a new recording is refused", async t => {
-  const s = live(setup({ plans: p => { p.plans[0].dailyLiveMinutes = 10; } })); t.after(() => s.close());
+test("the week's free time running out: a warning near the end, an alert when it is used up; the rest is still recorded; a new recording is refused", async t => {
+  const s = live(setup({ plans: p => { p.free.weeklyHours = 10 / 60; } })); t.after(() => s.close());
   const token = await s.signIn(), id = await liveLecture(s, token);
   assert.deepEqual((await send(s, token, id, 0, fakeChunk(240))).body.alerts, []);
   const warned = await send(s, token, id, 1, fakeChunk(120));
-  assert.deepEqual(warned.body.alerts, [{ t: 360, kind: "Recording", text: "About 4 recording minutes are left today. Halfold stops saving this recording when they run out; end it then to get notes for what was saved." }]);
+  assert.deepEqual(warned.body.alerts, [{ t: 360, kind: "Recording", text: "About 4 minutes of this week's free recording time are left. Halfold still records this lecture to the end; the time past it comes off next week's free time." }]);
   assert.deepEqual((await send(s, token, id, 2, fakeChunk(60))).body.alerts, []);   // warned once
   const reached = await send(s, token, id, 3, fakeChunk(180));
-  assert.deepEqual(reached.body.alerts.map((a: { kind: string; t: number }) => [a.kind, a.t]), [["Recording", 600]]);
-  assert.match(reached.body.alerts[0].text, /^Today's recording minutes are used up/);
-  /* The front end drops the rest of this lecture's chunks on a 410; a resent one that was saved is still fine. */
-  const refused = await send(s, token, id, 4, fakeChunk(15));
-  assert.equal(refused.status, 410); assert.match(refused.body.message, /^Today's recording minutes are used up/);
-  assert.equal((await send(s, token, id, 3, fakeChunk(180))).status, 200);
-  assert.deepEqual(s.store.chunkSeqs(id), [0, 1, 2, 3]);
+  assert.deepEqual(reached.body.alerts, [{ t: 600, kind: "Recording", text: "This week's free recording time is used up. Halfold still records this lecture to the end and writes its notes; the time past it comes off next week's free time." }]);
+  /* Not stopped: the next pieces are saved, and no alert comes again. */
+  const more = await send(s, token, id, 4, fakeChunk(15));
+  assert.equal(more.status, 200); assert.deepEqual(more.body.alerts, []);
+  assert.deepEqual(s.store.chunkSeqs(id), [0, 1, 2, 3, 4]);
+  assert.equal(s.store.lecture(id)!.live_limit, 3);
   /* The recording in progress counts: a second one cannot start, on this device or another. */
   const course = s.store.lecture(id)!.course_id;
   const second = await s.call("POST", "/lectures", { token, json: { courseId: course, title: "Again", language: "en", source: "record" } });
-  assert.equal(second.status, 429);
-  /* Ending the recording writes the notes from the ten minutes that were saved. */
-  await s.call("POST", `/lectures/${id}/finish`, { token, json: { duration: 615 } }); await s.pipeline.idle();
-  assert.equal(s.store.lecture(id)!.status, "ready"); assert.equal(s.store.lecture(id)!.duration, 600);
+  assert.equal(second.status, 402); assert.equal(ErrorReplySchema.parse(second.body).reason, "free_quota");
+  /* Ending the recording writes the notes from all of it; the 15 seconds past the free time are owed to next week. */
+  await s.call("POST", `/lectures/${id}/finish`, { token, json: { duration: 616 } }); await s.pipeline.idle();
+  assert.equal(s.store.lecture(id)!.status, "ready"); assert.equal(s.store.lecture(id)!.duration, 615);
+  const u = s.store.usage(id)!;
+  assert.deepEqual([u.seconds, u.free_seconds, u.debt_seconds], [615, 600, 15]);
+});
+
+test("paid time while recording: a warning and an alert at the 15 hours a week, and at the end of the balance", async t => {
+  const s = live(setup({ plans: p => { p.paid.weeklyHours = 10 / 60; } })); t.after(() => s.close());
+  const token = await s.signIn(), me = s.store.userByCode("CODE-A")!.id;
+  s.store.setBillingState(me, { term_until: new Date(Date.now() + 30 * 86400_000).toISOString() });
+  const id = await liveLecture(s, token);
+  assert.deepEqual((await send(s, token, id, 0, fakeChunk(360))).body.alerts.map((a: { text: string }) => a.text),
+    ["About 4 minutes are left of the 0.17 hours a week you can record. Halfold still records this lecture to the end."]);
+  assert.deepEqual((await send(s, token, id, 1, fakeChunk(240))).body.alerts.map((a: { text: string }) => a.text),
+    ["You have recorded the 0.17 hours a week that paid plans allow. Halfold still records this lecture to the end and writes its notes; new lectures can start again on Monday."]);
+  assert.equal((await send(s, token, id, 2, fakeChunk(15))).status, 200);
+
+  /* Pay as you go with HK$1 on the balance (15 minutes at HK$4 an hour) after the week's free time (none here). */
+  const b = setup({ plans: p => { p.free.weeklyHours = 0; } }); b.stt.words = LIVE_WORDS; t.after(() => b.close());
+  const bt = await b.signIn(), bid = b.store.userByCode("CODE-A")!.id;
+  b.store.setBillingState(bid, { payg_on: 1 });
+  b.store.addMoney({ user_id: bid, kind: "topup", cents: 100, ref: "cs_test" });
+  const lec = await liveLecture(b, bt);
+  assert.deepEqual((await send(b, bt, lec, 0, fakeChunk(660))).body.alerts.map((a: { text: string }) => a.text),
+    ["About 4 minutes of recording are left on your balance. Halfold still records this lecture to the end; once the balance runs out, the rest comes off next week's free time."]);
+  assert.deepEqual((await send(b, bt, lec, 1, fakeChunk(300))).body.alerts.map((a: { text: string }) => a.text),
+    ["Your balance has run out. Halfold still records this lecture to the end and writes its notes; the rest comes off next week's free time. Add money to your balance before your next lecture."]);
+});
+
+test("the weekly hours while recording a course for the class: told as such to a student on the free plan, and not that it is paid for", async t => {
+  const s = live(setup({ plans: p => {
+    p.paid.weeklyHours = 10 / 60;
+    const d = new Date().toISOString().slice(0, 10), later = (n: number) => new Date(Date.parse(d) + n * 86400_000).toISOString().slice(0, 10);
+    p.term.ends = [later(60), later(200)];
+  } })); t.after(() => s.close());
+  const token = await s.signIn(), id = await liveLecture(s, token), courseId = s.store.lecture(id)!.course_id;
+  for (let i = 1; i <= s.config.plans.classReaders; i++) s.billing.readerCame(courseId, s.store.addInviteCode("R" + i, "Reader").id);
+  assert.equal(s.billing.classFree(courseId).free, true);
+  await send(s, token, id, 0, fakeChunk(360));
+  assert.deepEqual((await send(s, token, id, 1, fakeChunk(240))).body.alerts.map((a: { text: string }) => a.text),
+    ["You have recorded the 0.17 hours a week Halfold allows, courses you record for your class included. Halfold still records this lecture to the end and writes its notes, free like the rest of this course; new lectures can start again on Monday."]);
+  /* A new lecture in that course is refused with the same words. */
+  const r = await s.call("POST", "/lectures", { token, json: { courseId, title: "Next", language: "en", source: "record" } });
+  assert.equal(r.status, 429); assert.equal(ErrorReplySchema.parse(r.body).reason, "weekly_cap");
+  assert.match(ErrorReplySchema.parse(r.body).message, /^You have recorded the 0\.17 hours a week Halfold allows, courses you record for your class included\. Recording is back on Monday /);
 });
 
 test("chunks: bad requests, someone else's lecture, an upload lecture, a piece too big, a recording too big", async t => {
