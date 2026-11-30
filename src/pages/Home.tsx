@@ -22,6 +22,7 @@ import { Shell, addCourseModal } from "../ui/Shell";
 import { lecturesLine } from "../ui/limit";
 import { addDateModal, removeDate } from "./radar";
 import { ProfileNudge } from "./Profile";
+import { fd } from "../features/find";
 import { UsageLine } from "./Plan";
 
 /* The tag at the end of a lecture's row, for a lecture that is not simply ready. A study pack made from the slides alone
@@ -63,6 +64,10 @@ function LecList() {
     : <div className="empty"><p>{t("No lectures yet. Record your next class, upload a recording you already have, or start from the slide deck.")}</p><div className="brow"><a className="btn" href="#/new">{t("New lecture")}</a><a className="btn light" data-act="from-slides" href="#/new" onClick={slidesMode}>{t("Start from the slides")}</a></div></div>;
   return <>{ls.map(l => <LecRow key={l.id} l={l} />)}{!q && all.length > ls.length ? <p style={{ marginTop: 14 }}><button className="ts" data-act="alllec" onClick={() => { state.allLec = true; bump(); }}>{t("Show all lectures")}</button></p> : null}</>;
 }
+
+/* The way to Find in your notes (#/find) with the text in the box, under the list and the notes found; Enter in the box goes there too. */
+const DeepFind = () => !state.q.trim() ? null : <p style={{ marginTop: 14 }}><a className="text" data-act="deepfind" href="#/find" onClick={() => { fd.q = state.q; }}>{t("Look inside the notes and transcripts →")}</a></p>;
+const toFind = (e: { key: string; currentTarget: HTMLInputElement }) => { if (e.key === "Enter" && e.currentTarget.value.trim()) { fd.q = e.currentTarget.value; location.hash = "#/find"; } };
 
 /* The query's words marked in a point's text. */
 function Marked({ text, q }: { text: string; q: string }) {
@@ -109,8 +114,8 @@ export function Home() {
     {S.billing || S.usage ? <p className="lede"><UsageNote /></p> : null}
     <div className="twocol">
       <section className="sectionline"><h2>{t("Recent lectures")}</h2>
-        <label className="field section searchfield" style={{ marginTop: 14 }}><input id="search" type="search" aria-label={t("Search lectures")} placeholder={t("Search lectures, courses or notes")} defaultValue={state.q} onChange={e => { state.q = e.currentTarget.value; searchNotes(state.q); refresh(); }} /></label>
-        <div className="list" id="lecList"><LecList /></div><NoteHits /></section>
+        <label className="field section searchfield" style={{ marginTop: 14 }}><input id="search" type="search" aria-label={t("Search lectures")} placeholder={t("Search lectures, courses or notes")} defaultValue={state.q} onChange={e => { state.q = e.currentTarget.value; searchNotes(state.q); refresh(); }} onKeyDown={toFind} /></label>
+        <div className="list" id="lecList"><LecList /></div><NoteHits /><DeepFind /></section>
       <aside className="stack">
         <div className="sheet"><span className="meta" data-notr="">Study desk</span><h2 style={{ margin: "12px 0 0" }}>{t("After class")}</h2>
           <p>{t(rc ? plural(rc, "card") + " to go over" : rc === 0 ? "No cards waiting" : "Go over your flashcards")}</p>

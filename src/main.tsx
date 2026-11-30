@@ -17,6 +17,7 @@ import { uploading } from "./features/upload/upload";
 import { installTestBridge } from "./testBridge";
 import { onLectureKey } from "./pages/lecture/actions";
 import { onReviewKey } from "./pages/Review";
+import { installEditing } from "./features/notes/edit";
 import { App } from "./App";
 
 /* bump() redraws before it returns, like render() did. */
@@ -33,6 +34,7 @@ document.addEventListener("keydown", onReviewKey);    // the Review page's keys
 window.addEventListener("online", net); window.addEventListener("offline", net);
 window.addEventListener("hashchange", route);
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !(overlay.modal && overlay.modal.locked)) closeModal(); });
+installEditing();   // editing notes in place: keys, typing, leaving a note, and keeping a note being typed in across a redraw
 
 /* Start-up, in the order sidenote.html used: sample data, session, <html lang>, IndexedDB, unfinished recordings,
    and only then the first route. */

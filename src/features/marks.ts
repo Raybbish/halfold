@@ -21,10 +21,17 @@ export function addMark(kind: MarkKind) {
   toast(kind === "lost" ? "Marked. The notes will point back to this moment." : "Marked as important.");
   refresh();
 }
+/* A note typed in class. It keeps the time its first letter was typed (live.noteT), which is the moment it is about. */
+export function addLiveNote(input: HTMLInputElement) {
+  const text = input.value.trim().slice(0, 2000); if (!live.active || !live.id || !text) return;
+  const m: Mark = { t: live.noteT != null ? live.noteT : live.sec, kind: "note", text }; live.noteT = null; live.noteDraft = ""; input.value = "";
+  live.marks.push(m); store.set(key(live.id), JSON.stringify(live.marks)); api.addMark(live.id, m).catch(() => {});
+  refresh(); input.focus();
+}
 /* The marks of one of the student's lectures, by time: the server's and any kept here that it does not have. Once the
    server has every one kept here, the copy here is no longer needed. */
 export function marksOf(d: Detail, id: string): Mark[] {
-  const server = d.marks || [], here = kept(id), same = (a: Mark, b: Mark) => Math.abs(a.t - b.t) < 0.05 && a.kind === b.kind;
+  const server = d.marks || [], here = kept(id), same = (a: Mark, b: Mark) => Math.abs(a.t - b.t) < 0.05 && a.kind === b.kind && (a.text || "") === (b.text || "");
   const extra = here.filter(m => !server.some(s => same(s, m)));
   if (here.length && !extra.length) store.del(key(id));
   return [...server, ...extra].sort((a, b) => a.t - b.t);

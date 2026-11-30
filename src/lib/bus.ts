@@ -35,8 +35,12 @@ export const subscribe = page.subscribe, getVersion = page.version;
    refresh() is for the places that patched only one part of the page without render() (the lecture search, the
    transcript search, the live transcript): React updates the page in place, so the search box keeps focus. */
 let generation = 0;
-export function bump() { generation++; page.bump(); }
+/* Around every bump(): a note being typed in survives the page being drawn again (features/notes/edit.ts holdFocus and
+   giveFocus, registered once from main.tsx). */
+let hold: () => unknown = () => null, give: (h: unknown) => void = () => {};
+export function setDrawHooks(before: () => unknown, after: (h: unknown) => void) { hold = before; give = after; }
+export function bump() { const h = hold(); generation++; page.bump(); give(h); }
 export function refresh() { page.bump(); }
 export const getGeneration = () => generation;
 /* Redraw every channel at once, e.g. after the interface language changes. A full redraw of the page. */
-export function bumpAll() { generation++; all.forEach(c => c.next()); flusher(() => all.forEach(c => c.listeners.forEach(l => l()))); }
+export function bumpAll() { const h = hold(); generation++; all.forEach(c => c.next()); flusher(() => all.forEach(c => c.listeners.forEach(l => l()))); give(h); }

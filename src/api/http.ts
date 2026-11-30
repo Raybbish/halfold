@@ -7,6 +7,8 @@ import { S, session } from "../state/app";
 /* reason: why the server refused, when it says (402 "free_quota" or "balance_empty", 429 "weekly_cap": a lecture that
    records with no recording time left; pages/Plan.tsx quotaModal picks its window by it). */
 export type HttpError = Error & { status?: number; reason?: string };
+/* closing: the tab is going away (pagehide). A change sent then uses keepalive, so it still arrives after the tab has gone. */
+export const net = { closing: false };
 
 /* anon = a public endpoint: no token is sent and a 401 is an ordinary error. "reader": a public endpoint that counts a
    signed-in reader (GET /shared/:id: the readers of a course's shared notes make recording it free, API-CHANGES.md 19):
@@ -17,7 +19,7 @@ export async function http(method: string, path: string, body?: unknown, anon?: 
   const headers: Record<string, string> = {};
   if (S.token && anon !== true) headers.Authorization = "Bearer " + S.token;
   if (body && !isForm) headers["Content-Type"] = "application/json";
-  const r = await fetch(CONFIG.API_BASE + path, { method, headers, body: isForm ? body : body ? JSON.stringify(body) : undefined });
+  const r = await fetch(CONFIG.API_BASE + path, { method, headers, body: isForm ? body : body ? JSON.stringify(body) : undefined, keepalive: net.closing && !isForm });
   return reply(r.status, r.statusText, r.status === 204 ? "" : await r.text(), !!anon);
 }
 

@@ -582,6 +582,8 @@
 
 设计师的 `halfold-notes-editing-2026-11-26.md` 第三、四节，`INTEGRATION.md` 第 2 节“笔记、闪卡、进度”和 3.2。设计师的前端只在 `GET /home` 的 `features` 里有 `"notes2"` 时才用下面这些。现在的 React 前端还没改，照旧只用三个老接口，请求体不变，都还能用。
 
+**2026-11-30：React 前端用上了。** 有 `notes2` 时就地编辑（`src/features/notes/edit.ts`），没有时仍是弹窗加三个老接口；见 `DIFFERENCES.md` 第 6 部分。
+
 ### 开关
 
 - `GET /home` 多了 `features: ["notes2"]`。没有 `"events"`：用量统计没做，设计师的前端不会发 `/events`。
@@ -666,6 +668,8 @@
 ## 18. 在笔记里找：`GET /search?find=1`（2026-11-29）
 
 设计师 11 月 26 日这一轮的 “Find in your notes” 页面（`#/find`、`#/find/<courseId>`，设计师源码 `67-find.js`）。那个页面现在是一堂一堂地取课（最多 80 堂，每次 4 堂），在浏览器里找。这个接口在服务器上用同样的规则找，一次请求就够。现在的 React 前端只发 `q`，拿到的还是第 4 节的回复，一点没变。
+
+**2026-11-30：React 前端的 `#/find`、`#/find/<courseId>` 用的就是它**（`src/features/find.ts`，`api.findInNotes`）；首页的搜索框仍发不带 `find` 的第 4 节请求。
 
 ### 请求
 

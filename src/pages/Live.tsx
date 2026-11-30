@@ -12,13 +12,17 @@ import { t } from "../i18n";
 import { S } from "../state/app";
 import { live, togglePause, saveLiveMeta } from "../features/recording/recorder";
 import { doDiscard, endLive, recap } from "../features/recording/finish";
-import { addMark } from "../features/marks";
+import { addLiveNote, addMark } from "../features/marks";
 import { Shell } from "../ui/Shell";
 import { UsageLive } from "./Plan";
 import { openModal } from "../ui/Overlay";
 
 const Stream = () => live.segs.length ? <>{live.segs.map((s, i) => <div key={i} className="seg-line"><span className="ts">{fmt(s.t)}</span><div data-notr="">{s.text}</div></div>)}</> : <p className="muted" style={{ padding: 14 }}>{t("Text appears about half a minute after the lecturer starts speaking.")}</p>;
 const LiveAlert = () => live.alert ? <div className="alert" role="alert"><span className="tag amber">{t(live.alert.kind)}</span><span data-notr="">{live.alert.text}</span><span className="acts"><button className="ts" onClick={() => { live.alert = null; bump(); }}>{t("Dismiss")}</button></span></div> : null;
+
+/* The notes typed in class so far, with their times. */
+function LiveNotes() { const ns = live.marks.filter(m => m.kind === "note"); if (!ns.length) return null;
+  return <><div className="livenotes" data-notr="">{ns.map((m, i) => <div key={i} className="markline"><span className="ts">{fmt(m.t)}</span><div>{m.text}</div></div>)}</div><p className="small muted" style={{ marginTop: 8 }}>{t("Your notes will be waiting at the top of the notes after class.")}</p></>; }
 
 function discardModal() { openModal(() => <><h3>{t("Discard this recording?")}</h3><p className="muted">{t("Nothing recorded so far will be kept.")}</p><div className="acts"><button className="btn plain" onClick={closeModal}>{t("Keep recording")}</button><button className="btn danger" onClick={doDiscard}>{t("Discard recording")}</button></div></>); }
 
@@ -33,7 +37,10 @@ export function Live() {
     {live.netNote ? <div className="alert"><span className="tag amber">{t("Connection")}</span><span>{t(live.netNote)}</span></div> : null}
     <div id="liveAlert"><LiveAlert /></div>
     <div className="lined markrow" style={{ paddingBottom: 20 }}><h3>{t("Mark this moment")}</h3><p className="sub" id="markCount" style={{ margin: "4px 0 12px" }}>{t(n ? plural(n, "mark") + " so far. They are waiting at the top of your notes." : "One tap. Your marks are waiting at the top of the notes after class.")}</p>
-      <div className="row"><button className="btn light sm" data-act="mark-important" onClick={() => addMark("important")}>{t("Important")}</button><button className="btn light sm" data-act="mark-lost" onClick={() => addMark("lost")}>{t("Lost me")}</button></div></div>
+      <div className="row"><button className="btn light sm" data-act="mark-important" onClick={() => addMark("important")}>{t("Important")}</button><button className="btn light sm" data-act="mark-lost" onClick={() => addMark("lost")}>{t("Lost me")}</button></div>
+      <form className="quicknote" onSubmit={e => { e.preventDefault(); addLiveNote(e.currentTarget.elements.namedItem("n") as HTMLInputElement); }}><input name="n" id="liveNote" maxLength={280} autoComplete="off" enterKeyHint="done" placeholder={t("Or write a few words of your own")} aria-label={t("Write a note for this moment")} defaultValue={live.noteDraft}
+        onChange={e => { const v = e.currentTarget.value; live.noteDraft = v; if (live.noteT == null && v) live.noteT = live.sec; if (!v) live.noteT = null; }} /><button className="btn light sm" data-act="livenote">{t("Add note")}</button></form>
+      <LiveNotes /></div>
     <div className="lined catch" style={{ paddingBottom: 20 }}><h3>{t("Lost the thread?")}</h3><p className="sub" style={{ margin: "4px 0 12px" }}>{t("Halfold sums up the last five minutes so you can rejoin the class.")}</p>
       <button className="btn light sm" data-act="recap" onClick={recap} disabled={live.recapBusy}>{t(live.recapBusy ? "Reading back" : "Catch me up")}</button>
       {live.recap ? <div className="sheet recap" style={{ marginTop: 14 }}><b>{t("The last five minutes")}</b><ul style={{ marginTop: 8 }}>{live.recap.map((r, i) => <li key={i} style={{ marginBottom: 6 }} data-notr="">{r}</li>)}</ul></div> : null}</div>
