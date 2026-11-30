@@ -3,7 +3,7 @@
 //   2. the check scripts, all on the build: real5.js, zhscript.js, real3.js, zhcheck.js, upload.js, backend-text.js, courses.js,
 //      slides-later.js, search.js, sharing.js, signin.js, course-picker.js, failed-reason.js, brand.js, zh-hans.js and
 //      background-notes.js, stuck-lecture.js, quick-record.js, lecture-page.js, live-meta.js, help-privacy.js, kept.js, limits.js, formulas.js, review-pack.js,
-//      retest.js, marks.js, ask.js and review.js
+//      retest.js, marks.js, ask.js, review.js, notes-edit.js and find.js
 //      (counts in EXPECT below)
 //   3. overflow5.js (no sideways scrolling at 10 widths, English, Traditional and Simplified Chinese) and printcheck.js (print view)
 //   4. shots5.js on the build (animations off): it only has to finish without console or page errors; the screenshots are kept
@@ -25,6 +25,8 @@ EXPECT['slides-pack'] = 20; SCRIPTS.push('slides-pack');   // study packs made f
 
 // The retest of 2026-11-23 (retest.js), on a line of its own.
 EXPECT.retest = 18; SCRIPTS.push('retest');
+// notes-edit.js (editing notes in place with notes2) and find.js (Find in your notes): the designer's round of 2026-11-26.
+EXPECT['notes-edit'] = 45; EXPECT.find = 28; SCRIPTS.push('notes-edit', 'find');
 // profile.js (the profile and consents asked once after signing in, and in Settings), added on its own lines.
 EXPECT.profile = 18; SCRIPTS.splice(SCRIPTS.indexOf('signin') + 1, 0, 'profile');
 

@@ -11,7 +11,7 @@ export function download(name: string, text: string, type: string) { const a = d
 export function notesMarkdown() { const { l, c } = cur!, d = cur!.d!; let o = "# " + l.title + "\n\n" + [c && c.code, l.date].filter(Boolean).join(", ") + "\n";
   if (d.summary && d.summary.length) o += "\n## In short\n\n" + d.summary.map(x => "- " + x).join("\n") + "\n";
   if (d.alerts.length) o += "\n## Dates and exam hints\n\n" + d.alerts.map(a => "- **" + a.kind + "** (" + fmt(a.t) + "): " + a.text).join("\n") + "\n";
-  d.sections.forEach(s => { o += "\n## " + s.title + (s.slides ? " (" + s.slides + ")" : "") + "\n\n" + s.points.map(p => "- " + (p.t != null ? "[" + fmt(p.t) + "] " : "") + (p.off ? "**Halfold:** " : "") + p.text + (zhText(p) ? "\n  - " + zhText(p) : "")).join("\n") + "\n"; });
+  d.sections.forEach(s => { o += "\n## " + s.title + (s.slides ? " (" + s.slides + ")" : "") + "\n\n" + s.points.filter(p => p.text).map(p => "- " + (p.t != null ? "[" + fmt(p.t) + "] " : "") + (p.off ? "**Halfold:** " : "") + p.text + (zhText(p) ? "\n  - " + zhText(p) : "")).join("\n") + "\n"; });
   return o; }
 export function doExport(f: "pdf" | "md" | "anki" | "txt") { const { l, c } = cur!, d = cur!.d!, base = slug((c ? c.code + " " : "") + l.title); closeModal();
   if (f === "pdf") { Object.assign(state, { tab: "notes", onlyOff: false, edit: false, closed: new Set() }); bump(); setTimeout(() => window.print(), 200); return; }   // every topic open: a folded one would print without its notes

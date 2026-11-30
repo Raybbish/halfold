@@ -18,3 +18,18 @@ export function fx(s: string | null | undefined): ReactNode {
   out.push(s.slice(last));
   return <>{out}</>;
 }
+
+/* The same, as markup, for text written straight into the page: a note being edited in place is drawn with it, and
+   features/notes/edit.ts writes it back after an edit (React does not own what is inside an element being typed in). */
+export const escHtml = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+export function fxHtml(s: string | null | undefined): string {
+  if (!s) return "";
+  if (!/[\^_]/.test(s)) return escHtml(s);
+  let out = "", last = 0;
+  for (const m of s.matchAll(MARK)) {
+    if (m[3] != null) out += escHtml(s.slice(last, m.index) + m[3]) + "<sup>" + escHtml(m[4]) + "</sup>";
+    else out += escHtml(s.slice(last, m.index)) + (m[1] != null ? "<sup>" + escHtml(m[1]) + "</sup>" : "<sub>" + escHtml(m[2]) + "</sub>");
+    last = m.index! + m[0].length;
+  }
+  return out + escHtml(s.slice(last));
+}

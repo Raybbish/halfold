@@ -7,6 +7,7 @@ import { loc, t } from "../i18n";
 import { Shell, Problem } from "../ui/Shell";
 import { DatesBlock, LecRow, upcomingSorted } from "./Home";
 import { editCourseModal } from "./courseActions";
+import { fd } from "../features/find";
 
 export function Course({ id }: { id: string }) {
   const c = course(id); if (!c) return <Shell active="courses"><Problem title="This course does not exist" text="It may have been removed." /></Shell>;
@@ -19,6 +20,8 @@ export function Course({ id }: { id: string }) {
         : <div className="empty"><p>{t("No lectures in " + c.code + " yet")}</p><div className="brow"><a className="btn" href="#/new" onClick={here}>{t("Add the first one")}</a></div></div>}</div></section>
       <aside className="stack">
         {ls.length ? <div className="sheet"><span className="meta" data-notr="">Exam review</span><h2 style={{ margin: "12px 0 0" }}>{t("Exam review pack")}</h2><p>{loc("All " + plural(ls.length, "lecture") + " in one revision sheet and a mock exam, weighted towards what the lecturer flagged.", "把全部 " + ls.length + " 堂課整合成一份溫習提綱和一份模擬測驗，側重老師強調過的內容。")}</p><div className="row"><a className="text" href={"#/pack/" + encodeURIComponent(c.id)}>{t("Open the review pack →")}</a></div></div> : null}
+        {ls.length ? <form className="lined findbox" onSubmit={e => { e.preventDefault(); fd.q = (e.currentTarget.elements.namedItem("q") as HTMLInputElement).value; location.hash = "#/find/" + encodeURIComponent(c.id); }}><h3>{t("Find in this course")}</h3>
+          <div className="quicknote" style={{ marginTop: 10 }}><input name="q" type="search" autoComplete="off" aria-label={t("Find in this course")} placeholder={t("A concept, a name, a phrase")} /><button className="btn light sm" data-act="coursefind">{t("Find")}</button></div></form> : null}
         <DatesBlock list={dates} />
       </aside>
     </div>

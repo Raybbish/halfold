@@ -10,7 +10,7 @@
    ===================================================================== */
 import { store } from "../lib/store";
 import { bumpAll } from "../lib/bus";
-import { SERVER, ZH, ZHR } from "./zh";
+import { SERVER, ZH, ZH26, ZHR } from "./zh";
 import { ZHN } from "./zhNew";
 import { t2s } from "./t2s";
 export { t2s };
@@ -26,9 +26,10 @@ export let LANG: UiLang = firstLang();
 export const isZh = () => LANG !== "en";
 
 /* The Studio design's own wording (ZHN in zhNew.ts, Simplified and Traditional written out) is looked up first, then the
-   older table (Traditional, converted for Simplified), then the rules. */
+   designer's next round (ZH26 in zh.ts, written out the same way), then the older table (Traditional, converted for
+   Simplified), then the rules. */
 export function trs(s: string): string { if (LANG === "en" || !s) return s; const k = s.replace(/\s+/g, " ").trim(); if (!k) return s;
-  const n = Object.prototype.hasOwnProperty.call(ZHN, k) ? ZHN[k] : null; let o: string | null | undefined = n ? n[LANG === "zh-Hans" ? 0 : 1] : ZH[k];
+  const has = (o: object) => Object.prototype.hasOwnProperty.call(o, k), n = has(ZHN) ? ZHN[k] : has(ZH26) ? ZH26[k] : null; let o: string | null | undefined = n ? n[LANG === "zh-Hans" ? 0 : 1] : ZH[k];
   if (o == null) o = rule(k); else if (LANG === "zh-Hans" && !n) o = t2s(o);
   return o == null ? s : s.match(/^\s*/)![0] + o + s.match(/\s*$/)![0]; }
 /* A rule sentence (ZHR). In Simplified only the sentence's own words are converted, never what it carries from the backend

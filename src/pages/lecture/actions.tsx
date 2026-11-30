@@ -3,7 +3,8 @@
 import { CONFIG } from "../../config";
 import { api } from "../../api/api";
 import { bump } from "../../lib/bus";
-import { R, S, course, cur, dayMon, lecture, state, type Tab } from "../../state/app";
+import { R, S, can, course, cur, dayMon, lecture, state, type Tab } from "../../state/app";
+import { commitActive } from "../../features/notes/edit";
 import { act, closeModal, toast, uploadDialog, uploadProgress } from "../../state/overlay";
 import { route } from "../../state/router";
 import { isZh, t } from "../../i18n";
@@ -55,7 +56,7 @@ export function retryMissed() { Object.assign(state, { order: state.wrong.slice(
 /* Arrow keys and Space for flashcards, 1 to 9 and Enter for the quiz. Registered once in main.tsx. */
 export function onLectureKey(e: KeyboardEvent) {
   const tag = (e.target as Element).tagName;
-  if (!cur || !cur.d || (R.a !== "lecture" && R.a !== "s") || document.getElementById("overlay")!.firstChild || /INPUT|TEXTAREA|SELECT/.test(tag) || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (!cur || !cur.d || (R.a !== "lecture" && R.a !== "s") || document.getElementById("overlay")!.firstChild || /INPUT|TEXTAREA|SELECT/.test(tag) || (e.target as HTMLElement).isContentEditable || e.metaKey || e.ctrlKey || e.altKey) return;
   if (state.tab === "cards") { if (e.key === "ArrowRight") card(1); else if (e.key === "ArrowLeft") card(-1); else if (e.key === " " && tag !== "BUTTON") { e.preventDefault(); state.flip = !state.flip; bump(); } }
   else if (state.tab === "quiz" && !state.done) { if (/^[1-9]$/.test(e.key)) pick(+e.key - 1); else if (e.key === "Enter" && tag !== "BUTTON") nextQ(); }
 }
@@ -138,11 +139,34 @@ let editing: { si: number; pi?: number } | null = null;
 function pointModal(title: string, text: string, fn: (text: string) => void) { openModal(() => <><h3>{t(title)}</h3><form onSubmit={e => { e.preventDefault(); fn(val(e.currentTarget, "t")); }}><label className="field"><span>{t("Note")}</span><textarea name="t" rows={4} required maxLength={600} data-notr="" defaultValue={text}></textarea></label>
   <div className="acts"><button type="button" className="btn plain" onClick={closeModal}>{t("Cancel")}</button><button className="btn">{t("Save note")}</button></div></form></>); }
 export function editPoint(si: number, pi: number) { editing = { si, pi }; pointModal("Edit note", D().sections[si].points[pi].text, saveEdit); }
-function saveEdit(text: string) { text = text.trim(); if (!text) return; const { si, pi } = editing as { si: number; pi: number }; act(async () => { await api.updatePoint(C().l.id, si, pi, text); D().sections[si].points[pi].text = text; closeModal(); toast("Note saved"); bump(); }); }
+function saveEdit(text: string) { text = text.trim(); if (!text) return; const { si, pi } = editing as { si: number; pi: number }; act(async () => { await api.updatePoint(C().l.id, si, pi, { text }); D().sections[si].points[pi].text = text; closeModal(); toast("Note saved"); bump(); }); }
 export function addPoint(si: number) { editing = { si }; pointModal("Add a note", "", saveAdd); }
 function saveAdd(text: string) { text = text.trim(); if (!text) return; const { si } = editing!; act(async () => { const p = await api.addPoint(C().l.id, si, text); D().sections[si].points.push(p || { t: null, text, mine: true, off: false, slide: null }); closeModal(); toast("Note added"); bump(); }); }
 export function delPoint(si: number, pi: number) { editing = { si, pi }; openModal(() => <><h3>{t("Delete this note?")}</h3><p className="muted" data-notr="">{D().sections[si].points[pi].text}</p><div className="acts"><button className="btn plain" onClick={closeModal}>{t("Keep note")}</button><button className="btn danger" onClick={doDelPoint}>{t("Delete note")}</button></div></>); }
 function doDelPoint() { const { si, pi } = editing as { si: number; pi: number }; act(async () => { await api.deletePoint(C().l.id, si, pi); D().sections[si].points.splice(pi, 1); closeModal(); toast("Note deleted"); bump(); }); }
+/* ---------- flashcards written by the student (notes2) ----------
+   Add a card, Edit this card and Delete this card on the Flashcards tab, and Make a flashcard under a note being edited,
+   which starts the card from that note and keeps its time: the back of the card then links to that moment. */
+let cardFrom: { t: number | null } | null = null;
+const CardFields = ({ q, a }: { q: string; a: string }) => <><label className="field"><span>{t("Front (the question)")}</span><textarea name="q" rows={2} required maxLength={2000} data-notr="" defaultValue={q}></textarea></label>
+  <label className="field"><span>{t("Back (the answer)")}</span><textarea name="a" rows={3} required maxLength={2000} data-notr="" defaultValue={a}></textarea></label></>;
+export function cardModal(si?: number, pi?: number) { commitActive(); const p = si != null && pi != null ? D().sections[si].points[pi] : null; cardFrom = p ? { t: p.t } : null;
+  openModal(() => <><h3>{t("Add a card")}</h3><form onSubmit={e => { e.preventDefault(); doAddCard(e.currentTarget); }}><CardFields q="" a={p ? p.text : ""} />
+    <div className="acts"><button type="button" className="btn plain" onClick={closeModal}>{t("Cancel")}</button><button className="btn">{t("Save card")}</button></div></form></>); }
+function doAddCard(f: HTMLFormElement) { const q = val(f, "q").trim(), a = val(f, "a").trim(); if (!q || !a) return; const from = cardFrom, tt = from && from.t != null ? from.t : null;
+  act(async () => { const body = tt != null && can("notes2") ? { q, a, t: tt } : { q, a }, c = await api.addCard(C().l.id, body); D().flashcards.push(c && c.q ? c : body); if (S.reviewCount != null) S.reviewCount++; closeModal();
+    if (from) toast("Card added to this lecture's flashcards"); else { toast("Card added"); state.tab = "cards"; state.fc = D().flashcards.length - 1; state.flip = false; } bump(); }); }
+export function editCardModal() { const f = D().flashcards[state.fc]; if (!f) return;
+  openModal(() => <><h3>{t("Edit this card")}</h3><form onSubmit={e => { e.preventDefault(); doEditCard(e.currentTarget); }}><CardFields q={f.q} a={f.a} />
+    <div className="acts"><button type="button" className="btn plain" onClick={closeModal}>{t("Cancel")}</button><button className="btn">{t("Save card")}</button></div></form></>); }
+function doEditCard(form: HTMLFormElement) { const q = val(form, "q").trim(), a = val(form, "a").trim(), i = state.fc, f = D().flashcards[i]; if (!q || !a || !f) return; if (q === f.q && a === f.a) { closeModal(); return; }
+  act(async () => { const r = await api.updateCard(C().l.id, i, { q, a }); Object.assign(f, r && r.q ? r : {}, { q, a }); state.flip = false; closeModal(); toast("Card saved"); bump(); }); }
+/* The cards after it move up one place, and so do the ones marked as known (the server does the same with progress.known). */
+export function delCard() { const i = state.fc, d = D(); if (!d.flashcards[i]) return;
+  act(async () => { await api.deleteCard(C().l.id, i); const known = state.known.has(i); d.flashcards.splice(i, 1);
+    state.known = new Set([...state.known].filter(x => x !== i).map(x => x > i ? x - 1 : x)); d.progress = { known: [...state.known].sort((a, b) => a - b) };
+    if (!known && S.reviewCount) S.reviewCount--; state.fc = Math.max(0, Math.min(i, d.flashcards.length - 1)); state.flip = false; toast("Card deleted"); bump(); }); }
+
 export function feedbackModal() { openModal(() => <><h3>{t("What is wrong in these notes?")}</h3><form onSubmit={e => { e.preventDefault(); sendFeedback(val(e.currentTarget, "t")); }}><label className="field"><span>{t("Tell us what the lecturer actually said, or what is missing")}</span><textarea name="t" rows={4} required maxLength={1000} data-notr=""></textarea></label>
   <div className="acts"><button type="button" className="btn plain" onClick={closeModal}>{t("Cancel")}</button><button className="btn">{t("Send")}</button></div></form></>); }
 function sendFeedback(text: string) { act(async () => { await api.sendFeedback(C().l.id, text.trim()); closeModal(); toast("Thank you. This helps Halfold write better notes."); }); }

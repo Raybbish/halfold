@@ -167,3 +167,11 @@ export interface ReviewReply { cards: ReviewCard[] }
 export interface NewLecture { courseId: string; title: string; language: string; source: Source; autoTitle?: boolean }
 export interface SettingsUpdate { name: string; classLanguage: string; zhDefault: boolean; zhScript?: ZhScript }
 export interface ProgressUpdate { known: number[]; quizScore: number | null }
+/* Editing notes (INTEGRATION.md 2, "notes, cards, progress"; API-CHANGES.md 17). PATCH /lectures/:id/points takes one
+   change at a time: the text, or with notes2 the star or the explanation (tr). With notes2 every request that names a
+   point by its place also says which point it means: expect (the first 60 characters of the text the page has there) and
+   the point's id, so the server refuses (409) a change that would land on another note. */
+export type PointChange = { text: string } | { star: boolean } | { tr: string };
+export interface PointSure { expect?: string; id?: string }
+/* POST /lectures/:id/points with notes2: where the new point goes in its topic, and what it belongs to. */
+export interface NewPointAt { index?: number; t?: number; slide?: number }

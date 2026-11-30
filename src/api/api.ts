@@ -7,9 +7,12 @@ import { S } from "../state/app";
 import { http, form1, upload, type UploadOptions } from "./http";
 import { DATA, fakeUpload, fileUnderSlides, mockSlides, samplePack, withoutSlides } from "./mock";
 import type {
-  AskReply, CatchUpReply, ChunkReply, Course, Home, Lecture, LectureReply, Mark, NewLecture, PackHint, PackQuestion, PackTopic, Plans, Point, ProfileReply,
+  AskReply, CatchUpReply, ChunkReply, Course, Flashcard, Home, Lecture, LectureReply, Mark, NewLecture, NewPointAt, PackHint, PackQuestion, PackTopic, Plans, Point, PointChange, PointSure, ProfileReply,
   ProfileUpdate, ProgressUpdate, ReviewPack, ReviewReply, SearchReply, SessionReply, SettingsUpdate, SharedReply, StatusReply, Upcoming, UrlReply
 } from "../types";
+import { findLocal } from "../lib/find";
+
+const L = (id: string) => "/lectures/" + encodeURIComponent(id);
 
 /* Sample build: the flashcards not marked as known, from every lecture with notes (what GET /review answers). */
 const mockReview = (): ReviewReply["cards"] => DATA.lectures.flatMap(l => { const d = DATA.details[l.id], known = (d && d.progress && d.progress.known) || [];
@@ -129,12 +132,31 @@ export const api = {
   async revokeShareLink(id: string): Promise<null> { if (!CONFIG.USE_MOCK) return http("DELETE", "/lectures/" + id + "/share"); const l = DATA.lectures.find(x => x.id === id); if (l) { l.shareUrl = null; l.unshared = true; } return null; },
   /* POST /shared/:id/save -> lecture   a signed-in reader keeps a copy of shared notes */
   async saveShared(id: string): Promise<Lecture> { if (!CONFIG.USE_MOCK) return http("POST", "/shared/" + encodeURIComponent(id) + "/save"); const src = DATA.lectures.find(x => x.id === id)!, l = { ...src, id: "lec-" + Date.now().toString(36), shareUrl: null }; DATA.lectures.unshift(l); DATA.details[l.id] = DATA.details[id]; return l; },
-  /* PATCH /lectures/:id/points {section, index, text} */
-  async updatePoint(id: string, section: number, index: number, text: string): Promise<null> { if (!CONFIG.USE_MOCK) return http("PATCH", "/lectures/" + id + "/points", { section, index, text }); await wait(200); return null; },
-  /* POST /lectures/:id/points {section, text} -> point */
-  async addPoint(id: string, section: number, text: string): Promise<Point> { if (!CONFIG.USE_MOCK) return http("POST", "/lectures/" + id + "/points", { section, text }); await wait(200); return { t: null, text, mine: true, off: false, slide: null }; },
-  /* DELETE /lectures/:id/points {section, index} */
-  async deletePoint(id: string, section: number, index: number): Promise<null> { if (!CONFIG.USE_MOCK) return http("DELETE", "/lectures/" + id + "/points", { section, index }); await wait(200); return null; },
+  /* ---------- editing notes and flashcards (API-CHANGES.md 17) ----------
+     The calls a server has had all along take only {section, index, text}, {section, text} and {section, index}; the
+     fields and calls marked notes2 are used only when GET /home lists "notes2" in features (features/notes/edit.ts).
+     Sample build: the page changes the notes it shows, which are the sample data itself, so there is nothing to send. */
+  /* PATCH /lectures/:id/points {section, index, text} -> the point as it now is (our server; an older one sends nothing).
+     notes2: {star} or {tr} instead of {text}, and expect and id (PointSure). */
+  async updatePoint(id: string, section: number, index: number, p: PointChange & PointSure): Promise<Point | null> { if (!CONFIG.USE_MOCK) return http("PATCH", L(id) + "/points", { section, index, ...p }); await wait(200); return null; },
+  /* POST /lectures/:id/points {section, text} -> point, last in its topic. notes2: o = {index, t, slide} */
+  async addPoint(id: string, section: number, text: string, o?: NewPointAt): Promise<Point> { if (!CONFIG.USE_MOCK) return http("POST", L(id) + "/points", { section, text, ...(o || {}) }); await wait(200);
+    return { t: o && o.t != null ? o.t : null, text, mine: true, off: false, slide: o && o.slide != null ? o.slide : null }; },
+  /* DELETE /lectures/:id/points {section, index}. notes2: o = {expect, id} */
+  async deletePoint(id: string, section: number, index: number, o?: PointSure): Promise<null> { if (!CONFIG.USE_MOCK) return http("DELETE", L(id) + "/points", { section, index, ...(o || {}) }); await wait(200); return null; },
+  /* notes2: POST /lectures/:id/points/move {section, index, toSection, toIndex, expect, id}. toIndex is the place in the
+     target topic once the point has been taken out. */
+  async movePoint(id: string, section: number, index: number, toSection: number, toIndex: number, o?: PointSure): Promise<null> { if (!CONFIG.USE_MOCK) return http("POST", L(id) + "/points/move", { section, index, toSection, toIndex, ...(o || {}) }); await wait(200); return null; },
+  /* notes2: PATCH /lectures/:id/sections {section, title} */
+  async updateSection(id: string, section: number, title: string): Promise<null> { if (!CONFIG.USE_MOCK) return http("PATCH", L(id) + "/sections", { section, title }); await wait(200); return null; },
+  /* notes2: PATCH /lectures/:id {summary: ["...", "..."]}, the lines of "In short" */
+  async updateSummary(id: string, summary: string[]): Promise<null> { if (!CONFIG.USE_MOCK) return http("PATCH", L(id), { summary }); await wait(200); return null; },
+  /* POST /lectures/:id/cards {q, a} -> card, last. notes2: t, the moment of the lecture it is about */
+  async addCard(id: string, c: Flashcard): Promise<Flashcard> { if (!CONFIG.USE_MOCK) return http("POST", L(id) + "/cards", c); await wait(200); return { ...c }; },
+  /* notes2: PATCH /lectures/:id/cards {index, q, a} -> card, in its place */
+  async updateCard(id: string, index: number, c: { q: string; a: string }): Promise<Flashcard | null> { if (!CONFIG.USE_MOCK) return http("PATCH", L(id) + "/cards", { index, ...c }); await wait(200); return null; },
+  /* DELETE /lectures/:id/cards {index}. The cards after it move up one place, and so do the ones marked as known. */
+  async deleteCard(id: string, index: number): Promise<null> { if (!CONFIG.USE_MOCK) return http("DELETE", L(id) + "/cards", { index }); await wait(200); return null; },
   /* POST /lectures/:id/feedback {text}   a user says the notes are wrong */
   async sendFeedback(id: string, text: string): Promise<null> { if (!CONFIG.USE_MOCK) return http("POST", "/lectures/" + id + "/feedback", { text }); await wait(300); return null; },
   /* GET /courses/:id/review-pack -> {status:"none"|"processing"|"ready", hints[], sheet[], exam[]} */
@@ -175,6 +197,11 @@ export const api = {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean), results: SearchReply["results"] = [];
     DATA.lectures.forEach(l => { const d = DATA.details[l.id]; if (d) d.sections.forEach(s => s.points.forEach(p => { const x = p.text.toLowerCase(); if (words.length && words.every(w => x.includes(w))) results.push({ lecture: l.id, text: p.text, t: p.t }); })); });
     return { results: results.slice(0, 20) }; },
+  /* GET /search?find=1&q=[&course=] -> {results, lectures, more?}   Find in your notes (API-CHANGES.md 18): notes, topic
+     titles and lines of the transcript, at most 6 places a lecture, 80 lectures. Sample build: the same search here (lib/find.ts). */
+  async findInNotes(q: string, courseId?: string): Promise<SearchReply> { if (!CONFIG.USE_MOCK) return http("GET", "/search?find=1&q=" + encodeURIComponent(q) + (courseId ? "&course=" + encodeURIComponent(courseId) : "")); await wait(200);
+    if (courseId && !DATA.courses.some(c => c.id === courseId)) throw new Error("This course does not exist.");
+    return findLocal(DATA.lectures, DATA.details, q, courseId); },
   /* POST /courses/:id/review-pack -> {status} */
   async makeReviewPack(courseId: string): Promise<{ status: string }> { if (!CONFIG.USE_MOCK) return http("POST", "/courses/" + courseId + "/review-pack"); await wait(400); DATA.packs[courseId] = "ready"; return { status: "processing" }; },
   /* PUT /lectures/:id/progress {known:[cardIndex], quizScore} */

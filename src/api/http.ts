@@ -5,6 +5,8 @@ import { CONFIG } from "../config";
 import { S, session } from "../state/app";
 
 export type HttpError = Error & { status?: number };
+/* closing: the tab is going away (pagehide). A change sent then uses keepalive, so it still arrives after the tab has gone. */
+export const net = { closing: false };
 
 /* anon = a public endpoint: no token is sent and a 401 is an ordinary error.
    Endpoints with nothing to return may answer 204 or an empty 200: both resolve to null. */
@@ -13,7 +15,7 @@ export async function http(method: string, path: string, body?: unknown, anon?: 
   const headers: Record<string, string> = {};
   if (S.token && !anon) headers.Authorization = "Bearer " + S.token;
   if (body && !isForm) headers["Content-Type"] = "application/json";
-  const r = await fetch(CONFIG.API_BASE + path, { method, headers, body: isForm ? body : body ? JSON.stringify(body) : undefined });
+  const r = await fetch(CONFIG.API_BASE + path, { method, headers, body: isForm ? body : body ? JSON.stringify(body) : undefined, keepalive: net.closing && !isForm });
   return reply(r.status, r.statusText, r.status === 204 ? "" : await r.text(), anon);
 }
 

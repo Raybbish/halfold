@@ -7,5 +7,8 @@ import react from "@vitejs/plugin-react";
 export default defineConfig({
   base: "./",
   plugins: [react()],
-  build: { target: "es2022", sourcemap: false, cssMinify: false }
+  build: { target: "es2022", sourcemap: false, cssMinify: false,
+    /* React in a file of its own: it changes far less often than the app, so browsers keep it across releases, and neither
+       file is over the 500 kB Vite warns about. */
+    rolldownOptions: { output: { codeSplitting: { groups: [{ name: "react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ }] } } } }
 });

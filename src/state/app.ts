@@ -14,9 +14,13 @@ export interface Store {
   reviewCount: number | null;   // flashcards not marked as known, from GET /home; null when the server does not say
   /* The school the email address points to, from GET /home, to fill in the profile form (pages/Profile.tsx). The profile itself is user.profile. */
   schoolGuess: SchoolGuess | null;
+  /* GET /home features: "notes2" turns on editing notes in place (features/notes/edit.ts, API-CHANGES.md 17). */
+  features: string[];
 }
 
-export const S: Store = { token: null, user: null, courses: [], lectures: [], upcoming: [], week: null, settings: { classLanguage: "en", zhDefault: true }, usage: null, today: null, detail: {}, shared: {}, pack: {}, plans: null, orphan: null, homeLoaded: false, error: null, next: null, reviewCount: null, schoolGuess: null };
+export const S: Store = { token: null, user: null, courses: [], lectures: [], upcoming: [], week: null, settings: { classLanguage: "en", zhDefault: true }, usage: null, today: null, detail: {}, shared: {}, pack: {}, plans: null, orphan: null, homeLoaded: false, error: null, next: null, reviewCount: null, schoolGuess: null, features: [] };
+/* Whether the server takes the calls of a feature it lists in GET /home features. */
+export const can = (f: string) => S.features.includes(f);
 export const course = (id: string | null | undefined) => S.courses.find(c => c.id === id);
 export const lecture = (id: string) => S.lectures.find(l => l.id === id);
 export const colorOf = (c: Course | undefined) => (c && c.color) || PALETTE[Math.max(0, S.courses.indexOf(c!)) % PALETTE.length];
@@ -31,7 +35,7 @@ export const exHref = () => CONFIG.EXAMPLE_SHARE_ID ? "#/s/" + encodeURIComponen
 export const session = {
   load() { try { const s = JSON.parse(localStorage.getItem("sidenote.session") || "null"); if (s) { S.token = s.token; S.user = s.user; } } catch (e) {} },
   save() { try { localStorage.setItem("sidenote.session", JSON.stringify({ token: S.token, user: S.user })); } catch (e) {} },
-  clear() { S.token = null; S.user = null; S.homeLoaded = false; S.detail = {}; S.pack = {}; S.plans = null; S.reviewCount = null; S.settings = { classLanguage: "en", zhDefault: true }; S.schoolGuess = null; try { localStorage.removeItem("sidenote.session"); localStorage.removeItem("sidenote.welcomed"); } catch (e) {} }
+  clear() { S.token = null; S.user = null; S.homeLoaded = false; S.detail = {}; S.pack = {}; S.plans = null; S.reviewCount = null; S.settings = { classLanguage: "en", zhDefault: true }; S.schoolGuess = null; S.features = []; try { localStorage.removeItem("sidenote.session"); localStorage.removeItem("sidenote.welcomed"); } catch (e) {} }
 };
 
 /* ---------- screen state ---------- */
@@ -40,6 +44,10 @@ export type Tab = "notes" | "slides" | "transcript" | "cards" | "quiz" | "ask";
 export interface AskState { q: string; busy?: boolean; res?: AskReply; err?: string }
 export const state = { tab: "notes" as Tab, onlyOff: false, zh: false, pos: 0, hit: null as number | null, fc: 0, flip: false, known: new Set<number>(), qi: 0, picked: null as number | null, score: 0, done: false, q: "", tq: "", edit: false, order: null as number[] | null, wrong: [] as number[],
   found: null as Point | null, goFound: false, ask: null as AskState | null,
+  /* Editing in place (features/notes/edit.ts): onlyKey shows only the starred notes; actP is the note whose tools are
+     shown; focusP and focusKey are what gets the caret after the next draw (a new note, a summary line). */
+  onlyKey: false, actP: null as Point | null, focusP: null as Point | null, focusKey: null as string | null,
+  goto: null as string | null,   // the id of a place on the lecture page to bring into view once (a topic or a transcript line opened from Find)
   allLec: false,   // the home page lists every lecture, not only the latest eight ("Show all lectures"): this visit only
   closed: new Set<number>() };   // topics folded on the notes tab: this page visit only   // found: the point a search result opened, shown marked; goFound: scroll to it once
 
@@ -61,9 +69,14 @@ export function setPendingPos(t: number) { pendingPos = t; }
 /* A search result on the home page opens the lecture at that point of the notes (added after the migration). */
 export let pendingPoint: NoteHit | null = null;
 export function setPendingPoint(h: NoteHit | null) { pendingPoint = h; }
-/* The point a search result means: the same text, or else the same timestamp. */
+/* A result of Find in your notes that is not a note: a topic (sec) or a line of the transcript (said, its time), or the
+   lecture's own transcript search (tq, "more in this lecture"). Applied once, when that lecture opens (router.ts). */
+export let pendingPlace: { sec?: number; said?: number; tq?: string } | null = null;
+export function setPendingPlace(p: typeof pendingPlace) { pendingPlace = p; }
+/* The point a search result means: the same id, the same place with the same text, the same text, or else the same timestamp. */
 export const findPoint = (d: Detail, h: NoteHit): Point | null => { const all = d.sections.flatMap(s => s.points);
-  return all.find(p => p.text === h.text) || (h.t != null ? all.find(p => p.t === h.t) : undefined) || null; };
+  const at = h.section != null && h.index != null && d.sections[h.section] ? d.sections[h.section].points[h.index] : undefined;
+  return (h.id ? all.find(p => p.id === h.id) : undefined) || (at && at.text === h.text ? at : undefined) || all.find(p => p.text === h.text) || (h.t != null ? all.find(p => p.t === h.t) : undefined) || null; };
 
 /* What #app shows while route() is loading. "blank" until the first route; null = the page itself. */
 export const view = { loader: "blank" as "blank" | "shell" | "center" | null };
