@@ -33,10 +33,9 @@ import { addDays, localDate, monthKey, monthOf, shortDate, startOfDay, weekOf } 
 
 const OPEN_CHECKOUT_MS = 86400_000;   // a Stripe Checkout link works for 24 hours
 const HOUR = 3600;
-/* Where Stripe sends the student back after paying or cancelling, after the site's address: the settings page, which
-   shows the plans and the balance until the front end has its plan page. The front-end PR that adds #/plan changes this
-   to "/#/plan" (and API-CHANGES.md 19 with it). */
-export const PAID_RETURN = "/#/settings";
+/* Where Stripe sends the student back after paying or cancelling, after the site's address: the plan page (#/plan,
+   src/pages/Plan.tsx), which shows the plan and the balance. */
+export const PAID_RETURN = "/#/plan";
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
 
 /* A semester pass that ends on `day` (YYYY-MM-DD) runs until the end of that day in the time zone: billing_state

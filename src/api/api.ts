@@ -6,12 +6,18 @@ import { wait } from "../lib/helpers";
 import { S } from "../state/app";
 import { http, form1, upload, type UploadOptions } from "./http";
 import { DATA, fakeUpload, fileUnderSlides, mockSlides, samplePack, withoutSlides } from "./mock";
+import { MOCK_REF, demoState, mockBill, mockBilling, mockRefusal, type DemoState } from "./mockBilling";
 import type {
-  AskReply, CatchUpReply, ChunkReply, Course, Home, Lecture, LectureReply, Mark, NewLecture, PackHint, PackQuestion, PackTopic, Plans, Point, ProfileReply,
+  AskReply, BillingView, CatchUpReply, ChunkReply, Course, Home, Lecture, LectureReply, Mark, NewLecture, PackHint, PackQuestion, PackTopic, Point, ProfileReply,
   ProfileUpdate, ProgressUpdate, ReviewPack, ReviewReply, SearchReply, SessionReply, SettingsUpdate, SharedReply, StatusReply, Upcoming, UrlReply
 } from "../types";
 
 /* Sample build: the flashcards not marked as known, from every lecture with notes (what GET /review answers). */
+/* A payment started: url is Stripe's page to send the student to, null when the server has no payments set up. demo: the
+   sample build changed what the plan screens show, and nothing was charged. */
+export type PayReply = UrlReply & { demo?: boolean };
+const mockErr = (status: number, message: string) => Object.assign(new Error(message), { status });
+
 const mockReview = (): ReviewReply["cards"] => DATA.lectures.flatMap(l => { const d = DATA.details[l.id], known = (d && d.progress && d.progress.known) || [];
   return d ? d.flashcards.map((c, index) => ({ lectureId: l.id, lecture: l.title, index, q: c.q, a: c.a })).filter(c => !known.includes(c.index)) : []; });
 
@@ -33,12 +39,13 @@ export const api = {
     await wait(400); if (!/^\d{6}$/.test(code.replace(/\s+/g, ""))) throw new Error("Enter the 6-digit code from the email.");
     return { token: "mock-token", user: { name: name.trim() || DATA.user.name } };
   },
-  /* GET /home -> {user, courses[], lectures[], upcoming[], week, settings, usage, today?} */
+  /* GET /home -> {user, courses[], lectures[], upcoming[], week, settings, usage, today?, billing?}   billing: the plan and
+     recording time (sample build: api/mockBilling.ts) */
   async getHome(): Promise<Home> {
     if (!CONFIG.USE_MOCK) return http("GET", "/home");
     await wait(250);
     return { user: { ...(S.user || DATA.user), profile: DATA.profile ? { ...DATA.profile } : null }, courses: DATA.courses.slice(), lectures: DATA.lectures.slice(), upcoming: DATA.upcoming.slice() as Home["upcoming"], week: DATA.week, settings: { ...DATA.settings },
-      usage: { minutesToday: DATA.user.minutesToday, minutesLimit: DATA.user.minutesLimit }, today: "2026-11-11" };   // no reviewCount: tests/api-parity.js keeps this answer as sidenote.html gave it; opening Review counts the cards
+      usage: { minutesToday: DATA.user.minutesToday, minutesLimit: DATA.user.minutesLimit }, today: "2026-11-11", billing: mockBilling() };   // no reviewCount: tests/api-parity.js keeps this answer as sidenote.html gave it (billing aside); opening Review counts the cards
   },
   /* POST /courses {code, name} -> course */
   async addCourse(code: string, name: string): Promise<Course> {
@@ -51,9 +58,10 @@ export const api = {
     await wait(200); const l = DATA.lectures.find(x => x.id === id); if (!l) throw new Error("This lecture does not exist.");
     return { lecture: l, detail: DATA.details[id] || null };
   },
-  /* GET /shared/:id (no sign-in) -> {lecture, course, detail, sharedBy} */
+  /* GET /shared/:id (no sign-in) -> {lecture, course, detail, sharedBy}   A signed-in reader's token is sent: the server
+     counts them as a reader of that course (enough readers make recording it free, API-CHANGES.md 19). */
   async getShared(id: string): Promise<SharedReply> {
-    if (!CONFIG.USE_MOCK) return http("GET", "/shared/" + encodeURIComponent(id), undefined, true);
+    if (!CONFIG.USE_MOCK) return http("GET", "/shared/" + encodeURIComponent(id), undefined, "reader");
     await wait(200); const l = DATA.lectures.find(x => x.id === id); if (!l || !DATA.details[id] || l.unshared) throw new Error("This link is no longer shared.");
     return { lecture: l, course: DATA.courses.find(c => c.id === l.course), detail: DATA.details[id], sharedBy: DATA.user.name };
   },
@@ -61,6 +69,7 @@ export const api = {
      pack from the slide deck alone (POST /lectures/:id/slides, then finish); a recording added later makes it an upload */
   async createLecture(p: NewLecture): Promise<Lecture> {
     if (!CONFIG.USE_MOCK) return http("POST", "/lectures", p);
+    const no = p.source !== "slides" ? mockRefusal(p.courseId) : null; if (no) throw no;   // the sample plan page can use the week's free time up
     const l: Lecture = { id: "lec-" + Date.now().toString(36), course: p.courseId, title: p.title || "Untitled lecture", date: "Today", duration: 0, status: "recording", ...(p.source === "slides" ? { source: p.source } : {}) };
     DATA.lectures.unshift(l); DATA.feed = 0; return l;
   },
@@ -148,10 +157,30 @@ export const api = {
       d.quiz.forEach(q => exam.push({ ...q, lectureId: l.id })); });
     return { status: "ready", hints, sheet, exam };
   },
-  /* GET /plans -> {plans:[{id, name, priceText, features[]}], current: planId|null}   empty list = nothing shown */
-  async getPlans(): Promise<Plans> { if (!CONFIG.USE_MOCK) return http("GET", "/plans"); return { plans: [], current: null }; },
-  /* POST /checkout {planId} -> {url}   the browser is sent to url */
-  async startCheckout(planId: string): Promise<UrlReply> { if (!CONFIG.USE_MOCK) return http("POST", "/checkout", { planId }); return { url: null }; },
+  /* Plans and paying (API-CHANGES.md 19). The numbers themselves come with GET /home as billing; after paying, Stripe sends
+     the student back to #/plan (server/src/billing.ts PAID_RETURN). Everyone pays first: no card is kept, nothing is
+     charged at the end of a month. */
+  /* POST /checkout {planId: "term"} -> {url}   the semester pass, paid once on Stripe's page; url null: payments are not set up */
+  async startCheckout(planId: string): Promise<PayReply> { if (!CONFIG.USE_MOCK) return http("POST", "/checkout", { planId });
+    if (planId !== "term") return { url: null }; mockBill.plan = "term"; return { url: null, demo: true }; },
+  /* POST /billing/payg {method: "balance"} -> {url: null}   pay as you go on, from the balance. The body is always sent: the server answers 400 to none */
+  async startPayg(): Promise<PayReply> { if (!CONFIG.USE_MOCK) return http("POST", "/billing/payg", { method: "balance" }); await wait(200); mockBill.plan = "payg"; return { url: null, demo: true }; },
+  /* DELETE /billing/payg   off; the balance stays for later */
+  async stopPayg(): Promise<null> { if (!CONFIG.USE_MOCK) return http("DELETE", "/billing/payg"); await wait(200); if (mockBill.plan === "payg") mockBill.plan = "free"; return null; },
+  /* POST /billing/topup {amount} -> {url}   whole currency units (plans.json payg.minTopUp to maxTopUp; the dialog offers
+     billing.payg.topUpOptions). Opening the payment page also turns pay as you go on. */
+  async topUp(amount: number): Promise<PayReply> { if (!CONFIG.USE_MOCK) return http("POST", "/billing/topup", { amount }); await wait(200);
+    if (!Number.isInteger(amount) || amount < 20 || amount > 2000) throw mockErr(400, "Choose a whole amount from HK$20 to HK$2000.");
+    mockBill.balance += amount; if (mockBill.plan === "free") mockBill.plan = "payg"; return { url: null, demo: true }; },
+  /* POST /billing/promo {code} -> {billing}   4xx with a message when the code cannot be used */
+  async applyPromo(code: string): Promise<{ billing: BillingView }> { if (!CONFIG.USE_MOCK) return http("POST", "/billing/promo", { code }); await wait(200);
+    const c = code.replace(/\s+/g, "").toUpperCase();
+    if (!/^[A-Z0-9]{4,12}$/.test(c)) throw mockErr(404, "That promo code is not valid. Check it and try again.");
+    if (mockBill.promo) throw mockErr(409, "You have already used a promo code.");
+    if (c === MOCK_REF) throw mockErr(400, "You cannot use your own code. Share it with a friend instead.");
+    mockBill.promo = c; mockBill.bonus += CONFIG.PRICING.promoBonusHours * 3600; return { billing: mockBilling() }; },
+  /* Sample build only: switch what the plan screens show (the plan page's "Sample data" box). */
+  async demoPlan(x: DemoState): Promise<{ billing: BillingView }> { demoState(x); return { billing: mockBilling() }; },
 
 
   /* PATCH /lectures/:id {title?, course?} -- only the fields given are sent; a new course moves the lecture to another of the student's courses */

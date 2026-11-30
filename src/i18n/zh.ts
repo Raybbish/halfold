@@ -144,10 +144,10 @@ export const ZH: Record<string, string> = {
   "Notes are ready": "筆記準備好了", "Still working. The notes will appear in the lecture when ready.": "仍在處理中。完成後筆記會出現在課堂裡。",
   /* settings */
   "Name": "名字", "Language usually spoken in class": "課堂通常使用的語言", "Show 中文解釋 under each point by default": "預設在每個重點下顯示中文解釋", "Interface language": "介面語言", "Save settings": "儲存設定", "Settings saved": "已儲存設定",
-  /* The plan cards (server/src/billing.ts plans()): names from plans.json and the fixed sentences; the ones with numbers are rules (ZHR). */
-  "Free": "免費", "Plus for a month": "Plus 一個月", "Plus for a semester": "Plus 學期版", "Unlimited lectures": "課堂數量不限", "Unlimited review packs": "溫習包數量不限", "Recordings kept for good": "錄音一直保留",
-  "Pay once by card, Alipay or WeChat Pay. Does not renew.": "一次付清，可用信用卡、支付寶或微信支付，不會自動續費。",
-  "Plan and usage": "方案與用量", "Plans and prices are not decided yet. This space is reserved for them.": "方案和價錢尚未決定，這個位置預留給它們。", "Your plan": "你的方案", "Choose this plan": "選擇這個方案", "Paying is not switched on yet": "付款功能還沒開通", "You cannot change your plan from here yet. Nothing was charged.": "目前還不能在這裡更改方案，沒有扣任何費用。", "OK": "好",
+  /* The plan in Settings and on the plan page (pages/Plan.tsx). The plan cards of GET /plans (Free, Plus, the semester
+     pass) are not shown any more: the billing pages of 2026-11-26 read GET /home billing, and their words are in zhNew.ts. */
+  "Free": "免費",
+  "Plan and usage": "方案與用量", "Your plan": "你的方案", "Paying is not switched on yet": "付款功能還沒開通", "You cannot change your plan from here yet. Nothing was charged.": "目前還不能在這裡更改方案，沒有扣任何費用。", "OK": "好",
   "Sign out": "登出", "This device will no longer remember you.": "這部裝置將不再記住你。",
   /* errors */
   "That did not load": "載入失敗", "Page not found": "找不到頁面", "That address does not match anything in Halfold.": "這個網址在 Halfold 裡找不到對應的內容。", "Go to home": "回到主頁", "Something went wrong. Try again.": "出了點問題，請再試一次。", "Today": "今天",
@@ -234,7 +234,7 @@ export const ZH: Record<string, string> = {
   "On Home, the search box looks through course codes, lecture titles and the notes themselves.": "在主頁，搜尋框會搜尋課程代碼、課堂標題和筆記內容。",
   "On a lecture, Search the transcript finds the exact words the lecturer said.": "在課堂頁，「搜尋逐字稿」可以找到老師說過的原話。",
   "How long recordings are kept": "錄音保留多久",
-  "A recording is kept for the number of days your plan allows. Settings shows the number, and some plans keep recordings for good.": "錄音會按你的方案保留指定的日數。日數可以在「設定」看到，有些方案會永久保留錄音。",
+
   "The notes, transcript, flashcards and quiz stay until you delete the lecture, even after the recording is gone.": "筆記、逐字稿、閃卡和測驗會一直保留，直到你刪除這堂課，錄音過期後也一樣。",
   "Sharing with classmates": "分享給同學",
   "Share with class makes a link that anyone can read without an account.": "「分享給同學」會產生一條連結，任何人不用帳戶都能閱讀。",
@@ -380,7 +380,14 @@ export const SERVER: Record<string, string> = {
   "This link is too long. Paste the link to the video page itself.": "這條連結太長。請貼上影片頁面本身的連結。",
   "Paste the full link, starting with https://": "請貼上完整連結，以 https:// 開頭",
   "Only links on the usual web ports (80 and 443) can be opened.": "只能開啟使用一般網頁埠（80 和 443）的連結。",
-  "Only public links can be opened. This one points to a private network.": "只能開啟公開的連結。這條連結指向內部網絡。"
+  "Only public links can be opened. This one points to a private network.": "只能開啟公開的連結。這條連結指向內部網絡。",
+  /* Plans and paying (server/src/billing.ts, promo.ts): the plan page shows these in a notice. The ones with a number or a date are rules (ZHR). */
+  "That promo code is not valid. Check it and try again.": "這個推廣碼無效，請檢查後再試。",
+  "You have already used a promo code.": "你已經用過推廣碼了。", "You have already used this promo code.": "你已經用過這個推廣碼了。",
+  "You cannot use your own code. Share it with a friend instead.": "不能用自己的推廣碼，把它分享給同學吧。",
+  "The semester pass is not on sale just now: no semester end is set for it. Please try again later.": "學期通暫時未有發售：還沒有設定學期結束的日子。請稍後再試。",
+  "Halfold could not start the payment just now. Try again in a moment.": "Halfold 暫時無法開始付款，請稍後再試。",
+  "Pay as you go works by adding money first: choose Add money.": "「用多少付多少」要先增值：請選「增值」。"
 };
 for (const [k, v] of Object.entries(SERVER)) if (!(k in ZH)) ZH[k] = v;
 export const zhTok = (t: string): string | null => { let m: RegExpMatchArray | null; return t === "Today" ? "今天" : (m = t.match(/^week (\d+)$/)) ? "第 " + m[1] + " 週" : (m = t.match(/^(\d+) min$/)) ? m[1] + " 分鐘" : null; };
@@ -404,19 +411,11 @@ export const ZHR: [RegExp, (m: RegExpMatchArray) => string | null][] = [
   [/^(\d+) min$/, m => m[1] + " 分鐘"],
   [/^(\d+) of (\d+) recording minutes used today$/, m => "今天已用 " + m[1] + "／" + m[2] + " 分鐘錄音時間"],
   [/^(\d+) of (\d+) lectures used this month$/, m => "本月已用 " + m[1] + "／" + m[2] + " 堂課"],
-  /* The plan cards (server/src/billing.ts plans() and features(); prices from plans.ts money(): "HK$98", "12.50 SGD"). */
-  [/^(\d+) minutes of live recording a day$/, m => "每天 " + m[1] + " 分鐘現場錄音"],
-  [/^(\d+) lectures? a month$/, m => "每月 " + m[1] + " 堂課"],
-  [/^(\d+) review packs? a month$/, m => "每月 " + m[1] + " 個溫習包"],
-  [/^Recordings kept for (\d+) days$/, m => "錄音保留 " + m[1] + " 天"],
-  [/^(\S*\d[\d.]*(?: [A-Z]{3})?) for (\d+) days?$/, m => m[1] + "，可用 " + m[2] + " 天"],
-  /* Every paid card is paid once (2026-11-24): the card bought says until when; the other passes of that plan add after it. */
-  [/^(?:Paid until|Adds (\d+) days? after) (\d{1,2}) ([A-Z][a-z]{2}) (\d{4})$/, m => { const n = "JanFebMarAprMayJunJulAugSepOctNovDec".indexOf(m[3]) / 3 + 1; if (n < 1) return null;
-    const d = m[4] + "年" + n + "月" + m[2] + "日"; return m[1] ? "在 " + d + " 後再加 " + m[1] + " 天" : "已付費至 " + d; }],
-  /* The server's plan limits (server/src/billing.ts checkLecture, checkPack); the date it gives ("1 Dec") becomes 12月1日. */
-  [/^You have (?:used|made) the (\d+) (lectures?|review packs?) that (.+?) includes this month\. (?:Choose (.+?) in Settings for more (?:lectures|review packs), or wait until (.+)|More are available from (.+))\.$/, m => {
-    const day = (s: string) => { const d = /^(\d{1,2}) ([A-Z][a-z]{2})$/.exec(s), n = d ? "JanFebMarAprMayJunJulAugSepOctNovDec".indexOf(d[2]) / 3 + 1 : 0; return n >= 1 ? n + "月" + d![1] + "日" : s; };
-    return "本月 " + m[3] + " 方案包含的 " + m[1] + (/^l/.test(m[2]) ? " 堂課" : " 個溫習包") + "已經用完。" + (m[4] ? "可以到「設定」選擇 " + m[4] + "，或等到 " + day(m[5]) + "。" : day(m[6]) + " 起可以再用。"); }],
+  /* Our server's billing (server/src/billing.ts, promo.ts), shown in a notice on the plan page; "23 Dec 2026" becomes 2026年12月23日. */
+  [/^Promo codes are for new accounts, in the first (\d+) days\.$/, m => "推廣碼只限新帳戶在頭 " + m[1] + " 天內使用。"],
+  [/^Choose a whole amount from (\S+) to (\S+)\.$/, m => "請選擇 " + m[1] + " 至 " + m[2] + " 之間的整數金額。"],
+  [/^You already have the semester pass, until (\d{1,2}) ([A-Z][a-z]{2}) (\d{4})\. It does not renew; you can buy the next one after that day\.$/, m => { const n = "JanFebMarAprMayJunJulAugSepOctNovDec".indexOf(m[2]) / 3 + 1; if (n < 1) return null;
+    return "你已經有學期通，有效至 " + m[3] + "年" + n + "月" + m[1] + "日。學期通不會自動續期，過了那天才可以買下一張。"; }],
   [/^A recording(?: of (.+?))? was interrupted at ([\d:]+), before its notes were made\.$/, m => (m[1] ? m[1] + " 的" : "") + "一段錄音在 " + m[2] + " 中斷，筆記尚未整理。"],
   [/^All (\d+) lectures? in one revision sheet and a mock exam, weighted towards what the lecturer flagged\.$/, m => "把全部 " + m[1] + " 堂課整合成一份溫習重點和一份模擬試題，側重老師強調過的內容。"],
   [/^(Midterm|Deadline|Exam hint|Quiz|Final) at ([\d:]+)$/, m => m[2] + " 的" + ZH[m[1]]],

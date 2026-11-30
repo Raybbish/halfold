@@ -16,6 +16,7 @@ const FILE = ORIGIN + '/';   // was: 'file://' + argv[2]
       if (r.sw > r.iw) bad.push(`${w}px ${['en', 'zh', 'zh-Hans'][zh]} ${name}: page is ${r.sw}px wide -> ${r.wide.join(' | ')}`); };
     await page.goto(FILE + '#/'); await page.waitForSelector('.hero'); if (zh) await page.selectOption('.hd select.lang', zh === 2 ? 'zh-Hans' : 'zh-Hant'); await probe('landing');
     await page.goto(FILE + '#/help'); await probe('help'); await page.goto(FILE + '#/privacy'); await probe('privacy');
+    await page.goto(FILE + '#/pricing'); await page.waitForSelector('.pricegrid'); await probe('pricing'); await page.goto(FILE + '#/terms'); await probe('terms');
     await page.goto(FILE + '#/signin'); await probe('signin'); await page.fill('input[name=code]', 'x'); await page.click('form.auth button'); await page.waitForSelector('.nav a[href="#/review"]'); await probe('home'); await page.goto(FILE + '#/review'); await probe('review');
     await page.goto(FILE + '#/courses'); await probe('courses'); await page.goto(FILE + '#/course/econ1001'); await probe('course'); await page.goto(FILE + '#/pack/econ1001'); await page.waitForSelector('[data-act=makepack]'); await page.click('[data-act=makepack]'); await page.waitForSelector('.pk', { timeout: 20000 }); await probe('pack');
     await page.goto(FILE + '#/lecture/econ-w9'); await page.waitForSelector('.tabs');
@@ -26,6 +27,8 @@ const FILE = ORIGIN + '/';   // was: 'file://' + argv[2]
     await page.goto(FILE + '#/new'); await probe('new'); await page.click('[data-act=mode-upload]'); await probe('new upload'); await page.click('[data-act=mode-record]');
     await page.click('[data-act=submit-new]'); await page.waitForSelector('.live-top'); await page.waitForTimeout(3500); await page.click('[data-act=recap]'); await page.waitForTimeout(900); await probe('live');
     await page.goto(FILE + '#/home'); await probe('home while recording'); await page.goto(FILE + '#/settings'); await probe('settings');
+    await page.goto(FILE + '#/plan'); await page.waitForSelector('.pcard'); await probe('plan'); await page.click('[data-act=go-payg]'); await page.waitForSelector('#overlay .opts'); await probe('pay as you go window'); await page.keyboard.press('Escape');
+    await page.click('[data-act=demo-used]'); await page.waitForTimeout(200); await probe('plan, free time used up'); await page.click('[data-act=demo-free]');
     await page.goto(FILE + '#/live'); await page.click('[data-act=end]'); await page.waitForSelector('.tabs', { timeout: 15000 }); await probe('notes after recording');
     await page.goto(FILE + '#/s/econ-w9'); await page.waitForSelector('.shared-bar'); await probe('shared, signed in');
     await ctx.close();
