@@ -5,7 +5,7 @@
 //      background-notes.js, stuck-lecture.js, quick-record.js, lecture-page.js, live-meta.js, help-privacy.js, kept.js, limits.js, billing.js, formulas.js, review-pack.js,
 //      retest.js, marks.js, ask.js, review.js, notes-edit.js and find.js
 //      (counts in EXPECT below)
-//   3. overflow5.js (no sideways scrolling at 10 widths, English, Traditional and Simplified Chinese) and printcheck.js (print view)
+//   3. overflow5.js (no sideways scrolling at 8 widths, English and Chinese) and printcheck.js (print view)
 //   4. shots5.js on the build (animations off): it only has to finish without console or page errors; the screenshots are kept
 //      for looking at and are no longer compared with reference/sidenote.html (the product was renamed Halfnote)
 // Output (screenshots, logs) goes to tests/output/.
@@ -19,7 +19,7 @@ const opt = n => { const a = process.argv.find(x => x.startsWith('--' + n + '=')
 const TARGET = 'dist';
 const ONLY = opt('only') ? opt('only').split(',') : null;
 const want = n => !ONLY || ONLY.includes(n);
-const EXPECT = { real5: 65, zhscript: 17, real3: 11, zhcheck: 10, upload: 27, 'backend-text': 15, courses: 18, 'slides-later': 17, search: 20, sharing: 7, signin: 14, 'course-picker': 9, 'failed-reason': 7, brand: 19, 'zh-hans': 22, 'background-notes': 16, 'stuck-lecture': 19, 'quick-record': 19, 'lecture-page': 21, 'live-meta': 11, 'help-privacy': 12, kept: 9, limits: 19, formulas: 7, 'review-pack': 7, marks: 17, ask: 18, review: 23 };
+const EXPECT = { real5: 65, zhscript: 17, real3: 11, zhcheck: 10, upload: 27, 'backend-text': 13, courses: 18, 'slides-later': 17, search: 20, sharing: 7, signin: 14, 'course-picker': 9, 'failed-reason': 7, brand: 19, 'zh-hans': 21, 'background-notes': 16, 'stuck-lecture': 19, 'quick-record': 17, 'lecture-page': 21, 'live-meta': 11, 'help-privacy': 12, kept: 9, limits: 19, formulas: 7, 'review-pack': 7, marks: 17, ask: 18, review: 23 };
 const SCRIPTS = ['real5', 'zhscript', 'real3', 'zhcheck', 'upload', 'backend-text', 'courses', 'slides-later', 'search', 'sharing', 'signin', 'course-picker', 'failed-reason', 'brand', 'zh-hans', 'background-notes', 'stuck-lecture', 'quick-record', 'lecture-page', 'live-meta', 'help-privacy', 'kept', 'limits', 'formulas', 'review-pack', 'marks', 'ask', 'review'];
 EXPECT['slides-pack'] = 20; SCRIPTS.push('slides-pack');   // study packs made from the slides alone (slides-pack.js)
 
@@ -68,7 +68,7 @@ function run(script, target, extraEnv = {}) {
     console.log(`> overflow5.js (${TARGET})`); const r = run('overflow5.js', TARGET);
     const pass = /no sideways scrolling at/.test(r.out) && /\nno page errors/.test(r.out) && r.code === 0;
     if (!pass) console.log(r.out);
-    line('overflow5.js: no sideways scrolling, 10 widths x 3 languages', pass, pass ? '' : 'see tests/output/' + TARGET + '/overflow5.log');
+    line('overflow5.js: no sideways scrolling, 8 widths x 3 languages', pass, pass ? '' : 'see tests/output/' + TARGET + '/overflow5.log');
   }
   if (want('printcheck')) {
     console.log(`> printcheck.js (${TARGET})`); const r = run('printcheck.js', TARGET);

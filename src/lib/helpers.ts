@@ -9,6 +9,5 @@ export const PALETTE = ["#FF6B57", "#7A5AF8", "#19B88A", "#2B59FF", "#E0B400"];
 export const ymd = (d: Date) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
 export const slug = (s: string) => String(s).toLowerCase().replace(/[^a-z0-9一-鿿]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "lecture";
 export const oneLine = (s: string) => String(s).replace(/\s+/g, " ").trim();
+/* Two digits: 01, 02 … 12 (from the Studio design of 2026-11-25, for the pages restyled after it). */
 export const pad2 = (n: number) => String(n).padStart(2, "0");
-/* The large recording clock: 00:00, with the hours in front after an hour. */
-export const clock2 = (t: number) => { t = Math.max(0, t || 0); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), x = Math.floor(t % 60); return (h ? h + ":" : "") + pad2(m) + ":" + pad2(x); };

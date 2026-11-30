@@ -11,7 +11,6 @@
 import { store } from "../lib/store";
 import { bumpAll } from "../lib/bus";
 import { SERVER, ZH, ZH26, ZHR } from "./zh";
-import { ZHN } from "./zhNew";
 import { t2s } from "./t2s";
 export { t2s };
 
@@ -25,11 +24,10 @@ function firstLang(): UiLang { const s = store.get("lang"); if (s === "zh") retu
 export let LANG: UiLang = firstLang();
 export const isZh = () => LANG !== "en";
 
-/* The Studio design's own wording (ZHN in zhNew.ts, Simplified and Traditional written out) is looked up first, then the
-   designer's next round (ZH26 in zh.ts, written out the same way), then the older table (Traditional, converted for
-   Simplified), then the rules. */
+/* The designer's 2026-11-26 round (ZH26 in zh.ts, Simplified and Traditional written out) is looked up first, then the
+   older table (Traditional, converted for Simplified), then the rules. */
 export function trs(s: string): string { if (LANG === "en" || !s) return s; const k = s.replace(/\s+/g, " ").trim(); if (!k) return s;
-  const has = (o: object) => Object.prototype.hasOwnProperty.call(o, k), n = has(ZHN) ? ZHN[k] : has(ZH26) ? ZH26[k] : null; let o: string | null | undefined = n ? n[LANG === "zh-Hans" ? 0 : 1] : ZH[k];
+  const n = Object.prototype.hasOwnProperty.call(ZH26, k) ? ZH26[k] : null; let o: string | null | undefined = n ? n[LANG === "zh-Hans" ? 0 : 1] : ZH[k];
   if (o == null) o = rule(k); else if (LANG === "zh-Hans" && !n) o = t2s(o);
   return o == null ? s : s.match(/^\s*/)![0] + o + s.match(/\s*$/)![0]; }
 /* A rule sentence (ZHR). In Simplified only the sentence's own words are converted, never what it carries from the backend
@@ -47,9 +45,9 @@ function rule(k: string): string | null {
    (SERVER in zh.ts), anything else exactly as it was sent. */
 export const serverText = (s: string) => Object.prototype.hasOwnProperty.call(SERVER, s) ? trs(s) : s;
 
-/* A sentence with numbers or dates in it, written out in both languages where it is used (the Studio design's loc()).
-   zh is Traditional; Simplified is converted, or hans when the mainland says it differently (增值 is 充值 there). Only for
-   the interface's own words: nothing from the backend goes in. */
+/* A sentence with numbers or dates in it, written out in both languages where it is used (the billing pages and Find,
+   after the designer's loc()). zh is Traditional; Simplified is converted, or hans when the mainland says it differently
+   (增值 is 充值 there). Only for the interface's own words: nothing from the backend goes in. */
 export const loc = (en: string, zh: string, hans?: string) => LANG === "en" ? en : LANG === "zh-Hans" ? (hans ?? t2s(zh)) : zh;
 
 /* The interface text of one text node or attribute, in the current language. */

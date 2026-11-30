@@ -18,14 +18,14 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/landing.jpg" alt="Halfold 首页" width="900">
+  <img src="docs/images/landing.png" alt="Halfold 首页" width="900">
 </p>
 
 ## 能做什么
 
 Halfold 在浏览器里用，电脑和手机都行，不用安装。学生录下课堂（或者上传录音），有课件就一起加上，然后得到：
 
-- **贴着课件的笔记。** 每一条都放在它讲的那一页课件下面。老师说了、课件上没有的内容标着“老师在课上补充”，另一半一眼就能找到。
+- **贴着课件的笔记。** 每一条都放在它讲的那一页课件下面。老师说了、课件上没有的内容标成 *Not on slides*，另一半一眼就能找到。
 - **每一条都有出处。** 点时间点就能看到老师的原话，或者从那一刻开始播放录音。
 - **考试雷达。** 课上提到的期中考、截止日期和“这个会考”都会被找出来，在首页倒数，也能直接加进日历。
 - **闪卡和测验**，按这堂课出，不是通用的教科书题。答错的题会链回讲这个知识点的那一刻。*Review* 把所有课里还没记住的闪卡放在一起复习。
@@ -37,7 +37,7 @@ Halfold 在浏览器里用，电脑和手机都行，不用安装。学生录下
 上课时有实时字幕、*Catch me up*（走神了？一键总结最近五分钟），还可以一键标记 *Important*（重点）和 *Lost me*（没听懂）。笔记可以修改、搜索，导出成 Markdown、Anki 或打印。
 
 <p align="center">
-  <img src="docs/images/lecture.png" alt="一堂课的笔记按课件逐页排列，带“老师在课上补充”的标记和中文解释" width="900">
+  <img src="docs/images/lecture.png" alt="一堂课的笔记按课件逐页排列，带 Not on slides 标记和中文解释" width="900">
 </p>
 
 ## 三种方式把课堂放进来
@@ -51,7 +51,7 @@ Halfold 在浏览器里用，电脑和手机都行，不用安装。学生录下
 完全没有录音？只加课件也能做一份**学习包**：每一部分的讲解、要点、闪卡和测验。之后还可以把录音补进去。
 
 <p align="center">
-  <img src="docs/images/phone-home.png" alt="手机上的工作台：顶部是立即录音和新建课堂" width="260">
+  <img src="docs/images/phone-home.png" alt="手机上的首页：一键录音" width="260">
   &nbsp;
   <img src="docs/images/phone-slides.png" alt="手机上按课件逐页排列的笔记" width="260">
   &nbsp;

@@ -1,5 +1,5 @@
 // Notes written in the background (batch 1, item 3). After a lecture ends, after "Make notes from what was recorded" and
-// after "Try again", the app goes straight to the lecture page, which shows "Halfold is writing your notes" instead of a
+// after "Try again", the app goes straight to the lecture page, which shows "Hal is writing your notes" instead of a
 // locked dialog; the lecture is checked in the background and the page updates by itself. On another page a clickable
 // notice says the notes are ready (red when they failed). Real-backend mode, fake API by request interception: each
 // scenario controls what GET /lectures/:id/status answers (processing, ready, failed or 404) and every request is logged.
@@ -9,10 +9,7 @@ const { chromium, ORIGIN, serve, setConfig } = require('./harness');
 const results = [];
 const check = (name, ok, detail) => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok || detail === undefined ? '' : '  -> ' + JSON.stringify(detail)}`); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const WRITING = '#main .card.wait h3:text-is("Halfold is writing your notes")';
-const SIGNED_IN = '.nav a[href="#/review"]';   // the top navigation of a signed-in page
-const NOTES = '#main section.notegrid';        // one topic of the notes: its card (article.slide) and its notes (article.note)
-const CARD = '#main .card.wait';               // what the lecture page shows while there are no notes
+const WRITING = '.main h3:text-is("Hal is writing your notes")';
 const lec = (id, status, extra) => ({ id, course: 'c1', title: 'Lecture ' + id, date: 'Today', duration: 0, status, ...extra });
 const DETAIL = withSlides => ({ alerts: [], transcript: [{ t: 0, text: 'line' }], flashcards: [], quiz: [], slides: withSlides ? [{ n: 1, title: 'One' }] : [],
   sections: [{ title: 'Part one', start: 0, end: 300, points: [{ t: 30, text: 'A point', off: false, slide: withSlides ? 1 : null }] }] });
@@ -57,7 +54,7 @@ const DETAIL = withSlides => ({ alerts: [], transcript: [{ t: 0, text: 'line' }]
       return j({ message: 'Not found' }, 404);
     });
     const page = await ctx.newPage(); page.on('pageerror', e => errs.push(e.message));
-    await page.goto(ORIGIN + '/#/signin'); await page.fill('input[name=code]', 'abc'); await page.click('form.auth button'); await page.waitForSelector(SIGNED_IN);
+    await page.goto(ORIGIN + '/#/signin'); await page.fill('input[name=code]', 'abc'); await page.click('form.auth button'); await page.waitForSelector('.shell');
     return { ctx, page, be };
   };
   const until = async (fn, ms = 5000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await fn()) return true; await sleep(50); } return false; };
@@ -66,14 +63,14 @@ const DETAIL = withSlides => ({ alerts: [], transcript: [{ t: 0, text: 'line' }]
 
   console.log('=== a lecture whose notes are being written ===');
   { const { ctx, page, be } = await open([lec('l1', 'recording', { source: 'record' })]);
-    await page.goto(ORIGIN + '/#/lecture/l1'); await page.waitForSelector(CARD + ' h3');
+    await page.goto(ORIGIN + '/#/lecture/l1'); await page.waitForSelector('.main .card h3');
     await page.click('button:text-is("Make notes from what was recorded")');
     await page.waitForSelector(WRITING, { timeout: 5000 }).catch(() => {});
-    const h3 = await page.locator(CARD + ' h3').first().innerText(), m1 = await modals(page);
-    check('after "Make notes from what was recorded" the lecture page shows "Halfold is writing your notes", with no locked dialog', h3 === 'Halfold is writing your notes' && !m1 && be.log.includes('POST /lectures/l1/finish'), { h3, modals: m1 });
+    const h3 = await page.locator('.main .card h3').first().innerText(), m1 = await modals(page);
+    check('after "Make notes from what was recorded" the lecture page shows "Hal is writing your notes", with no locked dialog', h3 === 'Hal is writing your notes' && !m1 && be.log.includes('POST /lectures/l1/finish'), { h3, modals: m1 });
     await until(() => be.polls('l1') > 0); be.set('l1', 'ready');
-    await page.waitForSelector(NOTES, { timeout: 5000 }).catch(() => {});
-    check('the page updates by itself when the notes are ready', (await page.locator(NOTES).count()) > 0 && page.url().endsWith('#/lecture/l1') && !(await modals(page)), { url: page.url(), log: be.log.slice(-4) });
+    await page.waitForSelector('.nsec', { timeout: 5000 }).catch(() => {});
+    check('the page updates by itself when the notes are ready', (await page.locator('.nsec').count()) > 0 && page.url().endsWith('#/lecture/l1') && !(await modals(page)), { url: page.url(), log: be.log.slice(-4) });
     await ctx.close(); }
 
   console.log('\n=== notices on other pages ===');
@@ -86,23 +83,23 @@ const DETAIL = withSlides => ({ alerts: [], transcript: [{ t: 0, text: 'line' }]
     toast = await lastToast(page);
     check('a failed lecture gives a red toast', toast.cls.includes('bad') && /could not be written/.test(toast.text) && toast.tag === 'A' && toast.href.endsWith('#/lecture/l5'), toast);
     await page.evaluate(() => { document.querySelectorAll('.toast').forEach(t => t.remove()); window.__sidenote.setLang('zh'); });
-    await page.goto(ORIGIN + '/#/lecture/l11'); await page.waitForSelector(CARD + ' h3');
-    const zh = { h3: await page.locator(CARD + ' h3').first().innerText(), text: (await page.locator(CARD).first().innerText()).replace(/\s+/g, ' '), home: await page.locator(CARD + ' a.btn').first().innerText({ timeout: 2000 }).catch(() => '') };
+    await page.goto(ORIGIN + '/#/lecture/l11'); await page.waitForSelector('.main .card h3');
+    const zh = { h3: await page.locator('.main .card h3').first().innerText(), text: (await page.locator('.main .card').first().innerText()).replace(/\s+/g, ' '), home: await page.locator('.main .card a.btn').first().innerText({ timeout: 2000 }).catch(() => '') };
     await page.goto(ORIGIN + '/#/home'); await page.waitForSelector('#lecList');
     be.set('l10', 'ready'); await page.waitForSelector('a.toast', { timeout: 5000 }).catch(() => {});
     zh.toast = (await lastToast(page)).text;
-    check('in Chinese the writing card and the notice are translated', zh.h3 === 'Halfold 正在整理筆記' && zh.text.includes('先轉成文字，再整理筆記') && zh.text.includes('不用守在這裡') && zh.home === '回到工作台' && zh.toast === '筆記整理好了。  打開', zh);
+    check('in Chinese the writing card and the notice are translated', zh.h3 === 'Hal 正在寫你的筆記' && zh.text.includes('先整理逐字稿') && zh.text.includes('不用在這裡等') && zh.home === '回到主頁' && zh.toast === '你的筆記整理好了。  開啟', zh);
     await ctx.close(); }
 
   console.log('\n=== one loop per lecture, also after a reload ===');
   { const { ctx, page, be } = await open([lec('l6', 'recording', { source: 'record' })], { poll: 20, hold: 80 });
-    await page.goto(ORIGIN + '/#/lecture/l6'); await page.waitForSelector(CARD + ' h3');
+    await page.goto(ORIGIN + '/#/lecture/l6'); await page.waitForSelector('.main .card h3');
     await page.click('button:text-is("Make notes from what was recorded")'); await page.waitForSelector(WRITING, { timeout: 5000 }).catch(() => {});
-    const roam = async () => { for (const h of ['#/home', '#/lecture/l6', '#/home']) { await page.goto(ORIGIN + '/' + h); await page.waitForSelector(SIGNED_IN); await sleep(250); }
+    const roam = async () => { for (const h of ['#/home', '#/lecture/l6', '#/home']) { await page.goto(ORIGIN + '/' + h); await page.waitForSelector('.shell'); await sleep(250); }
       await page.evaluate(() => { S.homeLoaded = false; route(); }); await sleep(250); await page.goto(ORIGIN + '/#/lecture/l6'); await sleep(250);
       await page.evaluate(() => window.__sidenote.watch && window.__sidenote.watch('l6')); await sleep(400); };   // a second start, as another finalize or Try again would make
     await roam(); const before = be.polls('l6');
-    await page.reload(); const mark = be.log.length; await page.waitForSelector(SIGNED_IN); await sleep(800);
+    await page.reload(); const mark = be.log.length; await page.waitForSelector('.shell'); await sleep(800);
     const statusCallsAfterReload = be.log.slice(mark).filter(x => x === 'GET /lectures/l6/status').length;
     check('reloading during processing starts watching again', statusCallsAfterReload > 0, { before, statusCallsAfterReload });
     await roam();
@@ -120,18 +117,18 @@ const DETAIL = withSlides => ({ alerts: [], transcript: [{ t: 0, text: 'line' }]
 
   { const { ctx, page, be } = await open([lec('l8', 'processing')], { poll: 1, hold: 0 });
     await page.goto(ORIGIN + '/#/lecture/l8'); await page.waitForSelector(WRITING, { timeout: 5000 }).catch(() => {});
-    const during = await page.locator(CARD + ' button:text-is("Check again")').count();
+    const during = await page.locator('.main button:text-is("Check again")').count();
     let n = -1; await until(async () => { const k = be.polls('l8'); const still = k === n; n = k; await sleep(400); return still && k > 0; }, 30000);
-    await page.waitForSelector(CARD + ' button:text-is("Check again")', { timeout: 3000 }).catch(() => {});
-    const after = await page.locator(CARD + ' button:text-is("Check again")').count();
+    await page.waitForSelector('.main button:text-is("Check again")', { timeout: 3000 }).catch(() => {});
+    const after = await page.locator('.main button:text-is("Check again")').count();
     const checkAgainShown = during === 0 && after === 1 && be.polls('l8') === 600;
     check('watching stops after 600 tries and the page offers "Check again"', checkAgainShown, { during, after, polls: be.polls('l8') });
     // "Check again" reads the lecture again; it is still being written, so it is watched again (this visit stopped
     // watching it without an answer), and the page updates by itself when the notes are ready.
-    await page.click(CARD + ' button:text-is("Check again")');
-    const again = await until(() => be.polls('l8') > 600), hidden = await until(async () => (await page.locator(CARD + ' button:text-is("Check again")').count()) === 0);
-    be.set('l8', 'ready'); await page.waitForSelector(NOTES, { timeout: 5000 }).catch(() => {});
-    const notes = await page.locator(NOTES).count();
+    await page.click('.main button:text-is("Check again")');
+    const again = await until(() => be.polls('l8') > 600), hidden = await until(async () => (await page.locator('.main button:text-is("Check again")').count()) === 0);
+    be.set('l8', 'ready'); await page.waitForSelector('.nsec', { timeout: 5000 }).catch(() => {});
+    const notes = await page.locator('.nsec').count();
     check('after watching stopped, "Check again" starts watching again and the page updates when the notes are ready', again && hidden && notes > 0, { again, hidden, notes, polls: be.polls('l8') });
     await ctx.close(); }
 
@@ -153,8 +150,8 @@ const DETAIL = withSlides => ({ alerts: [], transcript: [{ t: 0, text: 'line' }]
 
   console.log('\n=== Try again ===');
   { const { ctx, page, be } = await open([lec('l3', 'failed')]);
-    await page.goto(ORIGIN + '/#/lecture/l3'); await page.waitForSelector(CARD + ' h3');
-    await page.click(CARD + ' button[data-act=retrynotes]:text-is("Try again")'); await page.waitForSelector(WRITING, { timeout: 5000 }).catch(() => {});
+    await page.goto(ORIGIN + '/#/lecture/l3'); await page.waitForSelector('.main .card h3');
+    await page.click('.main button:text-is("Try again")'); await page.waitForSelector(WRITING, { timeout: 5000 }).catch(() => {});
     const writingCard = (await page.locator(WRITING).count()) === 1, modal = await modals(page);
     await until(() => be.polls('l3') > 0);
     check('Try again on a failed lecture calls /retry and shows the writing card, not a dialog', be.log.includes('POST /lectures/l3/retry') && !be.log.includes('POST /lectures/l3/finish') && writingCard && !modal && be.polls('l3') > 0, { writingCard, modal, log: be.log.filter(x => /l3/.test(x)).slice(0, 4) });
@@ -162,11 +159,11 @@ const DETAIL = withSlides => ({ alerts: [], transcript: [{ t: 0, text: 'line' }]
 
   console.log('\n=== adding slides later has its own check (batch 2: in the background too) ===');
   { const { ctx, page, be } = await open([lec('l4', 'ready', { notes: true })]);
-    await page.goto(ORIGIN + '/#/lecture/l4'); await page.waitForSelector(NOTES);
-    await page.click('.readerhead button[data-act=more]');
+    await page.goto(ORIGIN + '/#/lecture/l4'); await page.waitForSelector('.nsec');
+    await page.click('.page-h button:text-is("More")');
     const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#overlay button:text-is("Add slides")')]);
     await fc.setFiles({ name: 'slides.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(50000, 1) });
-    const slidesNotice = await page.waitForSelector('#main .alert:has-text("Halfold is putting your notes under the slides")', { timeout: 5000 }).then(() => true, () => false);
+    const slidesNotice = await page.waitForSelector('.main .alert:has-text("Hal is putting your notes under the slides")', { timeout: 5000 }).then(() => true, () => false);
     await until(() => be.polls('l4') > 0);
     // Whatever would start a background check while the slides are being matched: the home data (where the lecture is
     // now processing) and the lecture page itself. The back button would do this too.
@@ -190,9 +187,9 @@ const DETAIL = withSlides => ({ alerts: [], transcript: [{ t: 0, text: 'line' }]
 
   console.log('\n=== the notes cannot be started ===');
   { const { ctx, page } = await open([], { finish: 500 });
-    await page.goto(ORIGIN + '/#/new'); await page.waitForSelector('.modes');
-    await page.click('.modes button.mode[data-act=mode-link]:text-is("Video link")');
-    await page.fill('input[type=url]', 'https://www.youtube.com/watch?v=abc'); await page.click('form button[data-act=submit-new]');
+    await page.goto(ORIGIN + '/#/new'); await page.waitForSelector('.choice');
+    await page.click('.choice button:has-text("Paste a lecture video link")');
+    await page.fill('input[type=url]', 'https://www.youtube.com/watch?v=abc'); await page.click('form button.btn.blue');
     await page.waitForSelector('.toast.bad', { timeout: 5000 }).catch(() => {});
     const toast = await lastToast(page);
     check('when /finish fails, a red notice links to the lecture so it can be tried again', toast.tag === 'A' && toast.cls.includes('bad') && toast.href.endsWith('#/lecture/lnew') && /The lecture was saved, but its notes could not be started\. Open it to try again\.\s+Open/.test(toast.text) && !(await modals(page)), toast);

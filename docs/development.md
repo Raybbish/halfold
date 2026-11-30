@@ -8,8 +8,6 @@
 
 **第一批（改名 Halfnote）之后**，前端不再以 `reference/sidenote.html` 为准，而是照设计师的新版 `reference/halfnote.html` 加上我们自己的功能，设计和计划见 `docs/superpowers/`。下面的“验收结果”是迁移当时对原文件的验收，留作记录。
 
-**Studio 版（2026-11-29 移植）**：外观换成设计师 2026-11-25 的 Studio 设计（顶部导航、页脚、新的首页和各页版式，样式表是他的 `head.html`），logo 仍是我们的便利贴 Hal。哪些地方有意没照搬、为什么，见 [DIFFERENCES.md](../DIFFERENCES.md) 第 5 部分。
-
 ## 验收结果
 
 对构建产物 `dist` 跑，2026-11-11，macOS，Playwright 1.65 自带的 Chromium：
@@ -120,7 +118,7 @@ npm test
 
 1. `npm run build`：`tsc --noEmit` 零错误，构建零警告。
 2. 下面的检查脚本，都只跑在构建产物 `dist` 上，每个脚本的项数写在 `tests/run-all.js` 的 `EXPECT` 里，对不上就算失败。
-3. `tests/overflow5.js`：10 个宽度（含 Studio 版的分界 760/761）、英文、繁体、简体三种语言没有横向滚动；`tests/printcheck.js`：打印时顶栏、页脚、标签、工具栏、播放条、按钮、时间戳都隐藏。
+3. `tests/overflow5.js`：8 个宽度、英文、繁体、简体三种语言没有横向滚动；`tests/printcheck.js`：打印时导航、播放器、按钮都隐藏。
 4. `tests/shots5.js` 的走查路径在手机 390px 和 375px 各截一遍（关掉动画）。第一批（改名 Halfnote 之后）起**不再和 `reference/sidenote.html` 逐像素对比**：几乎每个页面的文字和图标都变了，比下去没有意义。截图留在 `tests/output/dist/shots5-390` 和 `shots5-375`，给人看；脚本只要求跑完没有控制台和页面报错。
 
 日志和截图在 `tests/output/`。
@@ -132,31 +130,31 @@ npm test
 | `tests/real3.js` | 11 | 录音保存期限：到期提示、还剩几天、方案页上的保留天数 |
 | `tests/zhcheck.js` | 10 | 繁体界面：新增的每句话都有翻译，后端给的内容不翻译 |
 | `tests/upload.js` | 27 | 上传在后台进行：课堂页的进度条和取消、其他页顶部的 "Uploading" 链接、关页面前提醒、上传失败后重发同一个文件、通知 |
-| `tests/backend-text.js` | 15 | 后端给的内容（课程编号和名称、章节名、课件页码标签、文件名）原样显示、不翻译，Studio 版里它们出现的每一处 |
+| `tests/backend-text.js` | 13 | 后端给的内容（课程编号和名称、章节名、课件页码标签、文件名）原样显示、不翻译 |
 | `tests/courses.js` | 18 | 改课程编号和名称、删课程、把课堂移到别的课程，中文，以及真后端模式的请求和出错 |
 | `tests/slides-later.js` | 17 | 课后补传课件：上传有窗口，之后在后台把笔记放到课件下（笔记照常可读、有提示、刷新后接着查、在别的页面有带链接的提示）；学生自己的笔记保留、取消不删课 |
 | `tests/search.js` | 20 | 首页搜索全部笔记 |
 | `tests/sharing.js` | 7 | 分享：先说明、点 "Make the link" 才建链接；停止分享后旧链接重新向后端要；"You" 只标在自己的课里 |
-| `tests/signin.js` | 14 | 邮件验证码登录和邀请码（照 Studio 版：邀请码一栏只在服务器回 403 时才出现，标出这一栏、不显示红字，填好的验证码留着） |
+| `tests/signin.js` | 14 | 邮件验证码登录和邀请码（邀请码一栏从第一步就在，新邮箱时标出这一栏、不显示红字） |
 | `tests/course-picker.js` | 9 | 新建课堂时选课程 |
 | `tests/failed-reason.js` | 7 | 视频链接等失败时显示后端给的原因（我们服务器自己的那几句在中文界面显示中文），重试，被拒的链接不留下空课堂 |
-| `tests/brand.js` | 19 | 改名 Halfold：页面上没有 "Halfnote"/"Sidenote"/"Sid"，logo（便利贴 Hal 加 halfold）、favicon、每页的标题；Hal 只出现在 logo 里 |
-| `tests/zh-hans.js` | 22 | 简体界面：没有繁体字（用 OpenCC 判断，并把 `src/i18n/zh.ts` 的全部文案和 `zhNew.ts` 的简体一栏静态查一遍），后端内容不转换（规则句里带的名字、课程编号也不转换），语言选择保存 |
+| `tests/brand.js` | 19 | 改名 Halfold 和 Hal：页面上没有 "Halfnote"/"Sidenote"/"Sid"，logo（便利贴 Hal，表情跟着变）、favicon、标题 |
+| `tests/zh-hans.js` | 21 | 简体界面：没有繁体字（用 OpenCC 判断，并把 `src/i18n/zh.ts` 的全部文案静态查一遍），后端内容不转换（规则句里带的名字、课程编号也不转换），语言选择保存 |
 | `tests/background-notes.js` | 16 | 课堂结束后在后台写笔记，不弹锁屏窗口；通知；同一堂课同一时间只有一个轮询；出错时放慢再问、不停；停了之后 "Check again" 重新开始 |
 | `tests/stuck-lecture.js` | 19 | 卡住或失败的课堂只显示和它来源相符的按钮（`lecture.source`），可以删除；删掉本机中断的录音后提示不再出现 |
-| `tests/quick-record.js` | 19 | 首页“Record now”：用上次的课程（没有就用第一个，在录音页可以换）、没有课程时建 "My classes"、日期标题、第一次录音前的提示、录音中的按钮和顶部的录音条 |
+| `tests/quick-record.js` | 17 | 首页一键录音：默认课程、没有课程时建 "My classes"、日期标题、录音中的卡片 |
 | `tests/lecture-page.js` | 21 | 课堂页：摘要 "In short"（打印时保留）、主题列表和折叠（打印时全部展开）、标题和课程一个窗口、时间点开始播放、有内容才有标签、Send to an app |
 | `tests/live-meta.js` | 11 | 录音页：下课后等笔记时显示刚才的实时转写；录音中改名字和课程（没离开标题框就按 End 也会先存名字），考试提醒时手机振动，手机上标题框的提示文字不被截断 |
 | `tests/help-privacy.js` | 12 | 联系邮箱（后端设了 `CONTACT_EMAIL` 时显示成邮件链接）；公开的 Help 和 Privacy 页、落地页顶栏和页脚；Help 只说这个应用有的功能 |
-| `tests/kept.js` | 9 | 保留我们自己的东西里别处没人盯着的几条：手机上的顶栏（Studio 版去掉了底部导航：顶栏在手机上不横向滚动，首页有“＋ New lecture”，录音时有录音条）、`#/courses`、"See plans"（到方案页）、分享窗口说明录音不公开（分享页不带链接、失败原因和来源由服务器测试 `server/test/links.test.ts` 盯着） |
+| `tests/kept.js` | 9 | 保留我们自己的东西里别处没人盯着的几条：手机顶栏、底部导航、`#/courses`、"See plans"（到方案页）、分享窗口说明录音不公开（分享页不带链接、失败原因和来源由服务器测试 `server/test/links.test.ts` 盯着） |
 | `tests/limits.js` | 19 | 录音时长不够时的窗口（按 402/429 的 `reason`）：免费时长用完（在 `billing` 已经说用完时，开麦克风、选文件之前就弹）、余额用完、每周上限（付费方案和替全班录的课）、视频链接被拒；复习包不限；没有 `billing` 的服务器用原来的窗口；中文 |
 | `tests/billing.js` | 36 | 方案页 `#/plan`（免费时长、本月和余额、学期通、替全班录的课、推广码、自己的推广码和链接，不显示分成）、设置页只剩一行；先增值再用（`POST /billing/topup`、`POST /billing/payg {method:"balance"}`、`DELETE /billing/payg`、`POST /checkout`，Stripe 页面或“付款功能还没开通”）；`#/r/CODE`（登录页填好邀请码、邮箱登录第一次就发、登录后用一次）；登录的读者打开分享页带 token；`#/pricing`、`#/terms` 说先付后用；繁简中文 |
 | `tests/formulas.js` | 7 | 笔记、中文解释、闪卡、测验里的公式显示成上下标，其他文字不当作标记 |
 | `tests/review-pack.js` | 7 | 复习包在后台制作：页面显示正在制作并自己检查，别的页面有带链接的提示，刷新后接着查，502 时说明，中文 |
-| `tests/slides-pack.js` | 20 | 只用课件做的学习包：新建课堂的 Slides only、首页和落地页和超额提示窗里的入口、"Halfold is reading your slides"、学习包页面（没有时间、时间轴、逐字稿，每点标 Slide N）、列表里的 Slides 标记、失败和 Try again、服务器拒收 PDF、之后加录音和超额；中文 |
+| `tests/slides-pack.js` | 20 | 只用课件做的学习包：新建课堂的 Slides only、首页和落地页和超额提示窗里的入口、"Hal is reading your slides"、学习包页面（没有时间、时间轴、逐字稿，每点标 Slide N）、列表里的 Slides 标记、失败和 Try again、服务器拒收 PDF、之后加录音和超额；中文 |
 | `tests/marks.js` | 17 | 录音页的"Important / Lost me"发出标记并存在本机，课堂页"Your marks from class"（服务器的加本机多的，按时间，点时间从前 15 秒放），分享页没有，中文 |
 | `tests/ask.js` | 18 | 课堂页"Ask"标签：发问题、答案和"Where it was said"、点时间跳过去，出错时的说明，换课后迟到的答案不显示，分享页没有，示例数据版本，中文 |
-| `tests/review.js` | 23 | 复习页：首页“After class”和顶栏的数字、翻卡和键盘、记得和稍后、看完再来一遍、课堂页和复习页同步、出错提示、中文、示例数据、手机 |
+| `tests/review.js` | 23 | 复习页：首页卡片和侧栏的数字、翻卡和键盘、记得和稍后、看完再来一遍、课堂页和复习页同步、出错提示、中文、示例数据、手机 |
 
 加上 `overflow5.js`、`printcheck.js` 和 `shots5.js`（390 和 375 两遍）。
 
@@ -196,15 +194,14 @@ src/
   lib/                helpers、store（localStorage）、idb（IndexedDB）、bus（bump/refresh）
   api/                http、api（示例和真实两个分支）、mock（示例数据）
   state/              app（S、state、R、cur、auth、nf）、router（route）、overlay（弹窗状态、busy、act、toast）
-  i18n/               zh（ZH、ZHR，原样搬）、zhNew（设计师 Studio 版的中文，先查）、index（LANG、trs、t、loc、setLang）、dates（日期和时长按界面语言显示）、zhScript（繁简）
+  i18n/               zh（ZH、ZHR，原样搬）、index（LANG、trs、t、setLang）、zhScript（繁简）
   features/
     player/           player.ts（pl 和全部 pl* 函数）、PlayerBar.tsx（播放条）
     recording/        recorder、outbox、orphan、tabAudio、finish
     export.ts         Markdown、Anki、逐字稿、打印、日历
-  ui/                 icons（logo：便利贴 Hal 加 halfold）、Overlay（画弹窗）、Shell（顶栏、页脚、骨架屏、语言按钮）、useStore、form
-  pages/              Landing SignIn Home（含 #/courses）Course ReviewPack Review Settings Help Privacy Profile Lecture Shared NewLecture Live；courseActions（改课程、删课程）、radar（手动加考试日期）
-    lecture/          Notes Slides Transcript Cards Quiz Ask 六个标签页，parts（一条笔记、时间轴、工具栏）、actions（按钮动作，包括移动课堂）
-  assets/             hero.webp（首页插画，构建后在 dist/assets/）
+  ui/                 icons（图标和 Sid）、Overlay（画弹窗）、Shell（外壳、骨架屏、语言按钮）、useStore、css、form
+  pages/              Landing SignIn Home Course ReviewPack Settings Lecture Shared NewLecture Live；courseActions（改课程、删课程）
+    lecture/          Notes Slides Transcript Cards Quiz 五个标签页，parts（要点、时间轴、工具栏）、actions（按钮动作，包括移动课堂）
 tests/                检查脚本、harness、对比脚本；original/ 是没改过的原脚本
 reference/            冻结的 sidenote.html 和 INTEGRATION.md
 ```
@@ -218,7 +215,7 @@ reference/            冻结的 sidenote.html 和 INTEGRATION.md
 - `bump()`：等同原来的 `render()`。React 通过 `useSyncExternalStore` 订阅，并在 `bump()` 返回前画完（`flushSync`），所以紧接着读页面的代码（`jump()` 里的 `scrollIntoView`、`setTab()` 里的 `#tabtop`）照常工作。页面每次都换成新元素，和原来 `innerHTML` 整页替换一样：下一张闪卡出现时不带翻转动画，跳转时时间轴指针不滑动，页面里的键盘焦点会丢（闪卡和测验的快捷键靠这一点），表单显示的是 `auth`、`nf`、`state` 里存的内容。
 - `refresh()`：原来只改局部、不调 `render()` 的地方用它（课堂搜索、逐字稿搜索、实时字幕）。React 原地更新，搜索框不会丢焦点。
 
-不经过 React 的部分和原来一样直接改 DOM：播放进度（`plTick` 改 `#pCur`、`#pBar`、时间轴指针和逐字稿高亮）、播放按钮图标（`plPaint`）、录音计时 `.clk`（录音页的大钟写成 `00:00`）和音量条 `#lvl`。Studio 版起闪卡不再 3D 翻面，点一下就 `bump()` 换一面。音频对象 `pl.a` 留在模块里，切标签页不受影响，换路由时才 `plStop()`。
+不经过 React 的部分和原来一样直接改 DOM：播放进度（`plTick` 改 `#pCur`、`#pBar`、时间轴指针和逐字稿高亮）、播放按钮图标（`plPaint`）、录音计时 `.clk` 和音量条 `#lvl`、闪卡翻面。音频对象 `pl.a` 留在模块里，切标签页不受影响，换路由时才 `plStop()`。
 
 弹窗在另一个通道（`state/overlay.ts`），开关弹窗只重画 `#overlay`，和原来一样不动页面。
 

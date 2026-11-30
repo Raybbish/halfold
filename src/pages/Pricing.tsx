@@ -5,8 +5,7 @@
    nothing charged after a month ends), and a classmate's code gives recording time, not money. */
 import { CONFIG } from "../config";
 import { loc, t } from "../i18n";
-import { PubShell } from "../ui/Shell";
-import { DocPage } from "./Doc";
+import { DocPage, PubShell } from "./Doc";
 import { PricingCards } from "./Plan";
 
 const QA = [["Why is there a ceiling?", "So that a heavy month cannot surprise you. Once a month reaches the ceiling, the rest of that month's recording costs nothing more."],

@@ -173,7 +173,7 @@ export function PlanPage() { const b = S.billing;
   const head = <><span className="meta" data-notr=""><a href="#/settings">Settings</a>{"　/　Recording plans"}</span><h1>{t("Plan and recording time")}</h1></>;
   if (!b) return <Shell active="settings">{head}<Problem title="Plans are not switched on yet" text="There is nothing to choose or pay for at the moment." /></Shell>;
   const on = b.plan, F = b.free, need = b.classReaders, cf = b.classFree, ref = b.referral, pr = b.promo;
-  return <Shell active="settings">{head}
+  return <Shell active="plan">{head}
     <div className="grid">
       <section className="sheet pcard"><Now /></section>
       <section className="lined"><h2>{t("Always free")}</h2><ul className="ticks">
