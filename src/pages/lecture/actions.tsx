@@ -146,19 +146,20 @@ export function delPoint(si: number, pi: number) { editing = { si, pi }; openMod
 function doDelPoint() { const { si, pi } = editing as { si: number; pi: number }; act(async () => { await api.deletePoint(C().l.id, si, pi); D().sections[si].points.splice(pi, 1); closeModal(); toast("Note deleted"); bump(); }); }
 /* ---------- flashcards written by the student (notes2) ----------
    Add a card, Edit this card and Delete this card on the Flashcards tab, and Make a flashcard under a note being edited,
-   which starts the card from that note and keeps its time: the back of the card then links to that moment. */
+   which starts the card from that note and keeps its time: the back of the card then links to that moment. Its dialogs are
+   the old note dialogs: Cancel, then the yellow Save on the right. */
 let cardFrom: { t: number | null } | null = null;
 const CardFields = ({ q, a }: { q: string; a: string }) => <><label className="field"><span>{t("Front (the question)")}</span><textarea name="q" rows={2} required maxLength={2000} data-notr="" defaultValue={q}></textarea></label>
   <label className="field"><span>{t("Back (the answer)")}</span><textarea name="a" rows={3} required maxLength={2000} data-notr="" defaultValue={a}></textarea></label></>;
 export function cardModal(si?: number, pi?: number) { commitActive(); const p = si != null && pi != null ? D().sections[si].points[pi] : null; cardFrom = p ? { t: p.t } : null;
   openModal(() => <><h3>{t("Add a card")}</h3><form onSubmit={e => { e.preventDefault(); doAddCard(e.currentTarget); }}><CardFields q="" a={p ? p.text : ""} />
-    <div className="acts"><button type="button" className="btn plain" onClick={closeModal}>{t("Cancel")}</button><button className="btn">{t("Save card")}</button></div></form></>); }
+    <div style={css("display:flex;gap:10px;justify-content:flex-end")}><button type="button" className="btn plain" onClick={closeModal}>{t("Cancel")}</button><button className="btn primary">{t("Save card")}</button></div></form></>); }
 function doAddCard(f: HTMLFormElement) { const q = val(f, "q").trim(), a = val(f, "a").trim(); if (!q || !a) return; const from = cardFrom, tt = from && from.t != null ? from.t : null;
   act(async () => { const body = tt != null && can("notes2") ? { q, a, t: tt } : { q, a }, c = await api.addCard(C().l.id, body); D().flashcards.push(c && c.q ? c : body); if (S.reviewCount != null) S.reviewCount++; closeModal();
     if (from) toast("Card added to this lecture's flashcards"); else { toast("Card added"); state.tab = "cards"; state.fc = D().flashcards.length - 1; state.flip = false; } bump(); }); }
 export function editCardModal() { const f = D().flashcards[state.fc]; if (!f) return;
   openModal(() => <><h3>{t("Edit this card")}</h3><form onSubmit={e => { e.preventDefault(); doEditCard(e.currentTarget); }}><CardFields q={f.q} a={f.a} />
-    <div className="acts"><button type="button" className="btn plain" onClick={closeModal}>{t("Cancel")}</button><button className="btn">{t("Save card")}</button></div></form></>); }
+    <div style={css("display:flex;gap:10px;justify-content:flex-end")}><button type="button" className="btn plain" onClick={closeModal}>{t("Cancel")}</button><button className="btn primary">{t("Save card")}</button></div></form></>); }
 function doEditCard(form: HTMLFormElement) { const q = val(form, "q").trim(), a = val(form, "a").trim(), i = state.fc, f = D().flashcards[i]; if (!q || !a || !f) return; if (q === f.q && a === f.a) { closeModal(); return; }
   act(async () => { const r = await api.updateCard(C().l.id, i, { q, a }); Object.assign(f, r && r.q ? r : {}, { q, a }); state.flip = false; closeModal(); toast("Card saved"); bump(); }); }
 /* The cards after it move up one place, and so do the ones marked as known (the server does the same with progress.known). */

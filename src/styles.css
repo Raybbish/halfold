@@ -571,3 +571,57 @@ ul.ticks li::before{content:"";position:absolute;left:2px;top:.42em;width:12px;h
 .card.demo{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:14px 18px;margin-top:22px;border-style:dashed}
 .card.demo b{color:var(--ink)}
 @media (max-width:900px){.plan-grid,.pricegrid,.pricegrid.two{grid-template-columns:1fr}.opts.three{grid-template-columns:1fr}.pcard .big{font-size:36px}}
+
+/* ---------- editing notes and Find ----------
+   Editing notes in place (notes2, features/notes/edit.ts, pages/lecture/parts.tsx and Notes.tsx) and Find in your notes
+   (#/find, pages/Find.tsx), the designer's round of 2026-11-26. It has no drawing in this look, so these are the lecture
+   page's own pieces (the point's row, the .ts links, tags, cards, the transcript's lines) in its colours. */
+/* A point's words; the line breaks a student types (Shift+Enter) stay. A key point (starred) is set in bold. */
+.ptext{white-space:pre-wrap;overflow-wrap:anywhere}
+.pt.starred .ptext{font-weight:700;color:var(--ink)}
+/* With notes2 the star is the last cell of the row (☆ grey, ★ the deep yellow), and the tools a line under the words. */
+.pt[data-note]{grid-template-columns:52px 1fr auto;row-gap:0}
+.pt[data-note]>.pt-acts{grid-column:2}
+.keystar{font-size:19px;line-height:1.1;color:var(--muted);padding:0 2px}
+.keystar:hover{color:var(--ink);text-decoration:none}
+.keystar.on{color:var(--yellow-deep)}
+/* What is edited in place (data-ed: a point and its explanation, a topic's title, a line of In short, the lecture title):
+   a grey ground under the pointer and, while typing, the page's blue focus ring; a new point shows its prompt. */
+[data-ed]{display:block;border-radius:6px;cursor:text;overflow-wrap:anywhere}
+[data-ed]:hover:not(:focus){background:var(--bg)}
+.ptext[data-ed]{min-height:1.55em}
+[data-ph]:empty::before{content:attr(data-ph);color:var(--muted)}
+.nsec h3>[data-ed]{flex:1;min-width:0}
+/* "Edited by you" under a point that was. */
+[data-edmark]{margin-top:2px}
+[data-edmark]:empty{display:none}
+/* The tools belong to the point being edited (.cur): only its row shows them. With a mouse, the point under the pointer
+   shows them too, in room kept for them, so nothing moves while reading or clicking. */
+.pt[data-note] .pt-acts{display:none;flex-wrap:wrap;gap:4px 14px}
+.pt[data-note].cur .pt-acts{display:flex}
+@media (hover:hover) and (pointer:fine){
+  .pt[data-note] .pt-acts{display:flex;visibility:hidden}
+  .pt[data-note]:hover .pt-acts,.pt[data-note].cur .pt-acts,.pt[data-note]:focus-within .pt-acts{visibility:visible}
+}
+/* The hint over the notes until the first change is saved; the save state at the end of the tool row, red while a change
+   waits to be sent again. */
+.hint{margin:-6px 0 14px}
+.tools #saveState{margin-left:auto}
+.tools .bad{color:var(--red)}
+/* The student's own flashcards: Add, Edit and Delete under the card. */
+.fc .pt-acts{justify-content:center;flex-wrap:wrap;margin-top:16px}
+/* Undo in the notice of a deleted point. */
+.toast button{border:0;background:none;padding:0;margin-left:14px;color:var(--yellow);font-weight:800;text-decoration:underline;text-underline-offset:3px}
+/* A topic or a line of the transcript opened from Find lights up for a moment, in the blue of a point opened from a search. */
+.lit{animation:lit 2.6s ease-out}
+@keyframes lit{0%,35%{background-color:var(--blue-soft)}}
+/* Find: a card for each lecture, its places as lines of the transcript (time, kind, words), the words found marked. */
+.findlec{padding:18px 22px;margin-bottom:14px}
+.findlec h3{font-size:18px}
+.findlec h3 a{color:var(--ink)}
+.findlec mark{background:var(--yellow-soft);color:inherit;border-radius:3px;padding:0 1px}
+.findlec a.seg-line{margin:0 -10px;color:inherit}
+.findlec a.seg-line:hover{background:var(--bg);text-decoration:none}
+.findlec .seg-line .zh{display:block;color:var(--muted);font-size:14.5px;margin-top:2px}
+@media (max-width:900px){.pt[data-note]{grid-template-columns:48px 1fr auto}.findlec{padding:16px 14px}}
+@media print{.keystar:not(.on){display:none!important}[data-ed]{background:none!important;outline:0!important}}

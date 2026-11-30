@@ -118,14 +118,14 @@ function Waiting() { const { l, shared } = cur!;
    Edit notes on and notes edited in place (notes2), the title is edited in place too. */
 const Title = ({ actions }: { actions?: ReactNode }) => { const { l, c, shared } = cur!;
   const ed = !shared && inPlace() && state.edit && !!cur!.d;
-  return <div className="page-h" style={css("margin-bottom:10px")}><div>{ed ? <h1 data-notr="" {...edAttrs("t", "Lecture title. Click to edit.", false)} {...edPlain(l.title)}></h1> : <h1 data-notr="">{l.title}</h1>}<p className="muted num" style={css("margin-top:6px")}>{t(meta(l, c))}{shared ? null : <> <button className="ts" style={css("margin-left:8px")} onClick={detailsModal}>{t("Rename")}</button></>}</p></div>{actions}</div>; };
+  return <div className="page-h" style={css("margin-bottom:10px")}><div>{ed ? <h1 data-notr="" {...edAttrs("t", "Lecture title. Click to edit.", false)} {...edPlain(l.title)}></h1> : <h1 data-notr="">{l.title}</h1>}<p className="muted num" style={css("margin-top:6px")}>{t(meta(l, c))}{shared ? null : <> <button className="ts noprint" style={css("margin-left:8px")} onClick={detailsModal}>{t("Rename")}</button></>}</p></div>{actions}</div>; };
 
 export function LectureBody() {
   /* The audio object lives in player.ts. After each draw it is loaded for this lecture, or stopped when there is none. */
   useLayoutEffect(() => { if (!cur || !cur.d) return; if (hasAudio()) plLoad(); else plStop(); });
   /* A topic or a line of the transcript opened from Find in your notes: brought into view once, and lit for a moment. */
   useLayoutEffect(() => { const id = state.goto; if (!id) return; state.goto = null; const el = document.getElementById(id); if (!el) return;
-    el.scrollIntoView({ block: id.startsWith("sec-") ? "start" : "center" }); el.classList.add("flashin"); setTimeout(() => el.classList.remove("flashin"), 2600); });
+    el.scrollIntoView({ block: id.startsWith("sec-") ? "start" : "center" }); el.classList.add("lit"); setTimeout(() => el.classList.remove("lit"), 2600); });
   const { l, d, shared } = cur!;
   if (!d) {
     /* The sample build's other lectures (the sample data has no notes for them) are named in their own box already. */

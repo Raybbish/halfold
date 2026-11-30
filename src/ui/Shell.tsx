@@ -1,9 +1,10 @@
 /* ---------- shell ----------
    The signed-in frame: sidebar on desktop; top bar and bottom navigation on phones (under 900px). Also the loading
    skeleton, the "problem" card, the language button and the notice about an unfinished recording.
-   The sidebar has Find in your notes (#/find, pages/Find.tsx) and, when the server sends a plan (GET /home billing), the
-   plan page (#/plan, pages/Plan.tsx), where the designer's 2026-11-23 sidebar has it. On phones both are reached from the
-   pages (Home's search, Settings). */
+   The sidebar has Find in your notes (#/find, pages/Find.tsx; named in full, as its page is: the Find button's 找 alone
+   would not say what it finds) and, when the server sends a plan (GET /home billing), the plan page (#/plan,
+   pages/Plan.tsx), where the designer's 2026-11-23 sidebar has it. On phones both are reached from the pages (Home's
+   search, Settings). */
 import type { ReactNode } from "react";
 import { CONFIG } from "../config";
 import { api } from "../api/api";
@@ -30,7 +31,7 @@ export function Shell({ active, children }: { active: string; children: ReactNod
       <div style={css("display:flex;align-items:center;justify-content:space-between;gap:8px")}><Logo href="#/home" /><LangBtn /></div>
       <a className="btn primary new" href="#/new">{t("New lecture")}</a>
       <a className={`n ${active === "home" ? "on" : ""}`} href="#/home">{t("Home")}</a>
-      <a className={`n ${active === "find" ? "on" : ""}`} href="#/find">{t("Find")}</a>
+      <a className={`n ${active === "find" ? "on" : ""}`} href="#/find">{t("Find in your notes")}</a>
       <a className={`n ${active === "review" ? "on" : ""}`} href="#/review">{t("Review")}{S.reviewCount ? <span className="ct num">{S.reviewCount}</span> : null}</a>
       {S.billing ? <a className={`n ${active === "plan" ? "on" : ""}`} href="#/plan">{t("Plan")}</a> : null}
       <a className={`n ${active === "settings" ? "on" : ""}`} href="#/settings">{t("Settings")}</a>

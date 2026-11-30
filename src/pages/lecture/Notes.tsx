@@ -1,7 +1,7 @@
 /* Notes tab: the lecture in short (detail.summary, when the notes have one), the topics, exam alerts, then the points
    grouped by topic. With notes2 (features/notes/edit.ts) and Edit notes on, the topic titles and the lines of "In short"
    are edited in place too, a new note is written in place, and the class notes typed while recording can be put into
-   the notes. */
+   the notes. A filter that leaves nothing says so ("Nothing to show with this filter.", as on main). */
 import { useLayoutEffect } from "react";
 import type { Detail } from "../../types";
 import { PALETTE, fmt, plural } from "../../lib/helpers";
@@ -49,7 +49,7 @@ export function Notes({ d }: { d: Detail }) {
   const sm = d.summary || [], edSum = n2 && ed;
   const brief = sm.length ? <div className="card sum brief"><h3>{t("In short")}</h3><ul data-notr="">{sm.map((x, i) => <li key={i}>{edSum ? <span {...edAttrs("m:" + i, "Summary line. Click to edit.", false)} {...edHtml(x.trim())}></span> : fx(x)}</li>)}</ul>
     {edSum ? <p className="noprint" style={css("margin-top:6px")}><button className="ts" onClick={addSumLine}>{t("＋ Add a line")}</button></p> : null}</div> : null;
-  const hint = n2 && ed && !store.get("edited1") ? <p className="small muted noprint" style={css("margin:-6px 0 14px")}>{t("Click any note to change it. Enter adds a note below it. The star marks a key point. Changes save by themselves.")}</p> : null;
+  const hint = n2 && ed && !store.get("edited1") ? <p className="small muted noprint hint">{t("Click any note to change it. Enter adds a note below it. The star marks a key point. Changes save by themselves.")}</p> : null;
   return <>{brief}{toc}<Marks d={d} /><Tools d={d} save />{hint}{many ? <div className="tools" style={css("margin-top:-6px")}><button className="ts" data-act="collapse" onClick={() => collapseAll(d)}>{t(state.closed.size ? "Expand all topics" : "Collapse all topics")}</button></div> : null}{d.alerts.map((a, i) => <div key={i} className="alert"><span className="tag amber">{t(a.kind)}</span><span data-notr="">{a.text}</span><button className="ts" onClick={() => jump(+a.t)}>{fmt(a.t)}</button></div>)}<div style={css("height:10px")}></div>
-    {sections.length ? sections : <p className="muted">{t("No notes in this lecture.")}</p>}{shared || d.slides.length || isFiling(cur!.l.id) ? null : <p className="small muted noprint" style={css("margin-top:18px")}>{t("No slides for this lecture yet. ")}<button className="ts" style={css("font-size:inherit")} onClick={pickSlides}>{t("Add slides")}</button></p>}{shared ? null : <p className="small muted noprint" style={css("margin-top:18px")}>{t("Something wrong in these notes? ")}<button className="ts" style={css("font-size:inherit")} onClick={feedbackModal}>{t("Tell us")}</button></p>}</>;
+    {sections.length ? sections : <p className="muted">{t(d.sections.some(s => s.points.length) ? "Nothing to show with this filter." : "No notes in this lecture.")}</p>}{shared || d.slides.length || isFiling(cur!.l.id) ? null : <p className="small muted noprint" style={css("margin-top:18px")}>{t("No slides for this lecture yet. ")}<button className="ts" style={css("font-size:inherit")} onClick={pickSlides}>{t("Add slides")}</button></p>}{shared ? null : <p className="small muted noprint" style={css("margin-top:18px")}>{t("Something wrong in these notes? ")}<button className="ts" style={css("font-size:inherit")} onClick={feedbackModal}>{t("Tell us")}</button></p>}</>;
 }

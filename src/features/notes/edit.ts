@@ -116,8 +116,8 @@ function giveFocus(held: unknown) { drawing = false; const h = held as Held, f =
   if (h.text != null) { el.textContent = h.text.replace(/\n$/, ""); el.dataset.dirty = "1"; } caretAt(el, h.pos); }
 /* The tools belong to the note being edited. On a phone they take up room, so when they move from one note to another the
    page is scrolled by the difference and the note under the finger stays where it is. */
-function markCur(el: HTMLElement) { const art = el.closest(".note"), y0 = art ? art.getBoundingClientRect().top : 0;
-  document.querySelectorAll(".note.cur").forEach(n => { if (n !== art) n.classList.remove("cur"); }); if (art) art.classList.add("cur");
+function markCur(el: HTMLElement) { const art = el.closest("[data-note]"), y0 = art ? art.getBoundingClientRect().top : 0;
+  document.querySelectorAll("[data-note].cur").forEach(n => { if (n !== art) n.classList.remove("cur"); }); if (art) art.classList.add("cur");
   if (art) { const dy = art.getBoundingClientRect().top - y0; if (Math.abs(dy) > 1) window.scrollBy(0, dy); }
   const m = edModel(edKey(el)); state.actP = m && (m.k === "p" || m.k === "z") ? m.p : null; }
 
@@ -153,7 +153,7 @@ function mergePoint(p: Point, r: Point | null | undefined) { if (!r || typeof r 
   if (zh) (["zhHans", "zhHant", "zh"] as const).forEach(k => { if (r[k] !== undefined) p[k] = r[k]; });
   if (r.text != null && !p.mine) { if (r.edited) { p.edited = true; p.orig = r.orig; } else { delete p.edited; delete p.orig; } }
   const w = cur && where(p), art = w && document.getElementById("pt-" + w.si + "-" + w.pi); if (!art) return;
-  calm(() => { const mk = art.querySelector(".edmark"); if (mk) mk.textContent = edMark(p); const z = art.querySelector<HTMLElement>(".zh"); if (zh && z && z !== document.activeElement && !z.dataset.dirty && zhText(p)) z.innerHTML = fxHtml(zhText(p)); }); }
+  calm(() => { const mk = art.querySelector("[data-edmark]"); if (mk) mk.textContent = edMark(p); const z = art.querySelector<HTMLElement>(".zh"); if (zh && z && z !== document.activeElement && !z.dataset.dirty && zhText(p)) z.innerHTML = fxHtml(zhText(p)); }); }
 /* Nothing on the page may move while a finger or the mouse button is down: the reader is in the middle of clicking
    something, and it has to still be there when they let go. */
 let ptrDown = false; const ptrQ: (() => void)[] = [];
@@ -161,11 +161,11 @@ const ptrUp = () => { if (!ptrDown) return; ptrDown = false; setTimeout(() => { 
 const calm = (fn: () => void) => { if (ptrDown) ptrQ.push(fn); else fn(); };
 function blurEd(el: HTMLElement) { const m = edModel(edKey(el)); if (!m) return; commitEd(el); delete el.dataset.dirty;
   calm(() => { if (!el.isConnected || document.activeElement === el) return;
-    if (m.k === "p" || m.k === "z") { if (!gone.has(m.p)) { el.innerHTML = fxHtml(m.get()); const mk = el.closest(".note")?.querySelector(".edmark"); if (mk) mk.textContent = edMark(m.p); } }
+    if (m.k === "p" || m.k === "z") { if (!gone.has(m.p)) { el.innerHTML = fxHtml(m.get()); const mk = el.closest("[data-note]")?.querySelector("[data-edmark]"); if (mk) mk.textContent = edMark(m.p); } }
     else if (m.k === "m") el.innerHTML = fxHtml(m.get()); else el.textContent = m.get(); }); }
 /* A note that has just gone keeps its place on the page for a moment: whatever the reader was about to click must not
    jump away under the pointer. */
-function fadeNote(el: HTMLElement, p: Point) { const art = el.closest<HTMLElement>(".note"); if (art) art.style.visibility = "hidden"; setTimeout(() => { if (gone.has(p) && cur && where(p)) bump(); }, 450); }
+function fadeNote(el: HTMLElement, p: Point) { const art = el.closest<HTMLElement>("[data-note]"); if (art) art.style.visibility = "hidden"; setTimeout(() => { if (gone.has(p) && cur && where(p)) bump(); }, 450); }
 /* Saves the note being typed in, before anything else is done to the notes. */
 export function commitActive() { const el = document.activeElement as HTMLElement | null; if (el && edKey(el) && el.isConnected) blurEd(el); }
 function cancelEd(el: HTMLElement) { const m = edModel(edKey(el)); if (!m) return; delete el.dataset.dirty; if (m.k === "p" && fresh.has(m.p)) { gone.add(m.p); bump(); return; } el.textContent = m.get(); el.blur(); }   // the words as they were (leaving the note then saves nothing); blurEd() draws a formula formatted again
