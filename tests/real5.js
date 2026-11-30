@@ -62,7 +62,7 @@ const DETAIL = () => ({ alerts: [{ t: 18, kind: 'Midterm', text: 'Midterm on Thu
       let mm;
       if (p === '/session') { log.push(`${at()} POST /session auth=${auth ? 'yes' : 'no'} -> ${be.sessionStatus}`); return be.sessionStatus === 200 ? j({ token: 't', user: { name: 'Jasper' } }) : j({ message: 'That invite code is not valid.' }, be.sessionStatus); }
       if ((mm = p.match(/^\/shared\/([^/]+)$/))) { log.push(`${at()} GET /shared/${mm[1]} auth=${auth ? 'yes' : 'no'}`); const l = be.lectures[0]; const d = DETAIL(); if (opts.sharedAudio) d.audio = { url: ORIGIN + '/audio/a.wav?v=1' }; return mm[1] === 'econ-w9' ? j({ lecture: l, course: { id: 'econ1001', code: 'ECON 1001', name: 'Micro' }, detail: d, sharedBy: 'Jasper' }) : j({ message: 'This link is no longer shared.' }, 404); }
-      if (p === '/plans') return opts.noPlans ? j({ message: 'Not found' }, 404) : j({ plans: opts.plans || [], current: opts.plans ? opts.plans[0].id : null });
+      if (p === '/plans') { log.push(`${at()} GET /plans`); return opts.noPlans ? j({ message: 'Not found' }, 404) : j({ plans: opts.plans || [], current: opts.plans ? opts.plans[0].id : null }); }
       if (p === '/home') { if (be.home401) { be.home401 = false; return j({ message: 'expired' }, 401); }
         return j({ user: { name: 'Jasper' }, courses: [{ id: 'econ1001', code: 'ECON 1001', name: 'Micro' }], lectures: be.lectures,
           upcoming: opts.upcoming || [{ date: '2026-11-12', kind: 'Midterm', text: 'Midterm', course: 'ECON 1001', lecture: 'econ-w9', t: 18 }, { date: '2026-11-11', kind: 'Deadline', text: 'PS4 (yesterday, HK time)', course: 'ECON 1001', lecture: 'econ-w9', t: 30 }],
@@ -160,7 +160,9 @@ const DETAIL = () => ({ alerts: [{ t: 18, kind: 'Midterm', text: 'Midterm on Thu
     await page.fill('input[name=code]', 'abc'); await page.click('form.auth button'); await page.waitForSelector('.nav a[href="#/review"]');
     check('after an expired session the student returns to the same page', page.url().endsWith('#/course/econ1001'), page.url());
     await page.goto(ORIGIN + '/#/s/econ-w9'); await page.waitForSelector('.shared-bar');
-    check('shared pages are fetched without the token', log.some(x => x.includes('GET /shared/econ-w9 auth=no')), log.filter(x => x.includes('shared')));
+    /* Since the billing pages of 2026-11-26 a signed-in reader's token is sent: the server counts the readers of a course's
+       shared notes (enough of them make recording it free, API-CHANGES.md 19). Signed out, none is sent (billing.js). */
+    check('shared pages are fetched with the token of a signed-in reader', log.some(x => x.includes('GET /shared/econ-w9 auth=yes')), log.filter(x => x.includes('shared')));
   });
 
   console.log('\n=== 5. Hong Kong clock = Thu 12 Nov 2026 02:00, /home has no `today` ===');
@@ -288,11 +290,12 @@ const DETAIL = () => ({ alerts: [{ t: 18, kind: 'Midterm', text: 'Midterm on Thu
   });
 
   console.log('\n=== 11. New design: settings, plans, online-class option ===');
-  await session({ noPlans: true }, async ({ page, login }) => { await login(); await page.goto(ORIGIN + '/#/settings'); await page.waitForSelector('text=Plan and usage');
-    check('Settings opens even when the backend has no /plans yet', (await page.locator('[data-act=signout]:text-is("Sign out")').count()) === 1); });
-  await session({ plans: [{ id: 'free', name: 'Free', priceText: 'HK$0', features: ['Recordings kept 30 days'] }, { id: 'plus', name: 'Plus', priceText: 'HK$38 / month', features: ['Recordings kept all year'] }] }, async ({ page, login }) => {
-    await login(); await page.goto(ORIGIN + '/#/settings'); await page.waitForSelector('.plans');
-    check('plans from the backend are listed with the current one marked', (await page.locator('.plan').count()) === 2 && (await page.locator('.plan.cur').innerText()).includes('Free')); });
+  /* The plan cards of GET /plans are gone from Settings: the plan page (#/plan) reads GET /home billing (billing.js). */
+  await session({ noPlans: true }, async ({ page, login }) => { await login(); await page.goto(ORIGIN + '/#/settings'); await page.waitForSelector('[data-act=signout]');
+    check('Settings opens when the backend has no /plans', (await page.locator('[data-act=signout]:text-is("Sign out")').count()) === 1); });
+  await session({ plans: [{ id: 'free', name: 'Free', priceText: 'HK$0', features: ['Recordings kept 30 days'] }, { id: 'plus', name: 'Plus', priceText: 'HK$38 / month', features: ['Recordings kept all year'] }] }, async ({ page, login, log }) => {
+    await login(); await page.goto(ORIGIN + '/#/settings'); await page.waitForSelector('[data-act=signout]'); await page.waitForTimeout(300);
+    check('Settings shows no plan cards and does not ask GET /plans, even when the backend has some', (await page.locator('.plans, .plan').count()) === 0 && !log.some(x => x.includes('GET /plans'))); });
   await session({ init: () => { try { Object.defineProperty(navigator.mediaDevices, 'getDisplayMedia', { value: undefined, configurable: true }); } catch (e) {} }, viewport: { width: 390, height: 780 }, ctx: { isMobile: true, hasTouch: true } }, async ({ page, login }) => {
     await login(); await page.goto(ORIGIN + '/#/new'); await page.waitForSelector('.modes');
     const ways = await page.locator('.modes button.mode').allInnerTexts();   // Record, Upload, Video link and (since 2026-11-24) Slides only

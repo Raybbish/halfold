@@ -23,6 +23,7 @@ import { lecturesLine } from "../ui/limit";
 import { addDateModal, removeDate } from "./radar";
 import { ProfileNudge } from "./Profile";
 import { fd } from "../features/find";
+import { UsageLine } from "./Plan";
 
 /* The tag at the end of a lecture's row, for a lecture that is not simply ready. A study pack made from the slides alone
    has no length to show: "Slides" instead. */
@@ -97,8 +98,9 @@ function DateRow({ u }: { u: Upcoming }) { const n = daysLeft(u.date);
 export const upcomingSorted = () => S.upcoming.filter(u => daysLeft(u.date) >= 0).sort((a, b) => +new Date(a.date) - +new Date(b.date));
 export const DatesBlock = ({ list }: { list: Upcoming[] }) => <div className="lined"><h3>{t("Exams and deadlines")}</h3>{list.length ? <ul className="dates">{list.map((u, i) => <DateRow key={u.id || i} u={u} />)}</ul> : <p className="sub">{t("No dates yet. They appear here when a lecturer mentions an exam or a deadline, or when you add one.")}</p>}<button className="text" data-act="adddate" onClick={addDateModal}>{t("＋ Add a date")}</button></div>;
 
-/* Recording minutes used today and lectures this month, when the backend says. */
-export function UsageNote() { const u = S.usage; if (!u) return null; const l = lecturesLine(u);
+/* Where the student stands with their plan (pages/Plan.tsx UsageLine, a link to #/plan). A server without billing: the
+   recording minutes used today and lectures this month, when it says. */
+export function UsageNote() { if (S.billing) return <UsageLine />; const u = S.usage; if (!u) return null; const l = lecturesLine(u);
   return <><span className="sub num">{t(u.minutesToday + " of " + u.minutesLimit + " recording minutes used today")}</span>{l ? <> <span className="sub num" style={{ marginLeft: 10 }}>{t(l)}</span></> : null}</>; }
 
 export function Home() {
@@ -109,7 +111,7 @@ export function Home() {
   return <Shell active="home">
     <div className="workspacehead"><div><span className="meta" data-notr="">Student workspace</span><h1>{t("My lectures")}</h1></div>
       <div className="row">{live.active ? <a className="btn light" href="#/live"><i className="recdot"></i>{t("Return to the recording")}</a> : <button className="btn light" data-act="quick" onClick={() => { quickRecord(); }}><i className="recdot"></i>{t("Record now")}</button>}<a className="btn hot" href="#/new">{t("＋ New lecture")}</a></div></div>
-    {S.usage ? <p className="lede"><UsageNote /></p> : null}
+    {S.billing || S.usage ? <p className="lede"><UsageNote /></p> : null}
     <div className="twocol">
       <section className="sectionline"><h2>{t("Recent lectures")}</h2>
         <label className="field section searchfield" style={{ marginTop: 14 }}><input id="search" type="search" aria-label={t("Search lectures")} placeholder={t("Search lectures, courses or notes")} defaultValue={state.q} onChange={e => { state.q = e.currentTarget.value; searchNotes(state.q); refresh(); }} onKeyDown={toFind} /></label>

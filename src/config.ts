@@ -18,7 +18,11 @@ export interface Config {
   SIGN_IN: "invite" | "email";
   CONTACT_EMAIL: string | null;
   SCHOOLS: string[];
+  PRICING: Pricing;
 }
+/* The prices on the public pricing page (#/pricing), which has no account to ask. Inside the app every number comes from
+   the server in GET /home billing (pages/Plan.tsx). The defaults are server/plans.json as it is on 2026-11-29. */
+export interface Pricing { currency: string; ratePerHour: number; monthlyCap: number; termPrice: number; freeWeeklyHours: number; paidWeeklyHours: number; classReaders: number; promoBonusHours: number }
 
 declare global {
   interface Window { SIDENOTE_CONFIG?: Partial<Config> }
@@ -41,7 +45,8 @@ const DEFAULTS: Config = {
   SCHOOLS: ["HKUST", "HKU", "CUHK", "PolyU", "CityU", "HKBU", "Lingnan", "EdUHK", "HKMU", "HKSYU", "HSUHK",
     "UM (Macau)", "MUST (Macau)", "NTU (Taiwan)", "NTHU", "NYCU", "NCKU", "NCCU",
     "Peking University", "Tsinghua University", "Fudan University", "Shanghai Jiao Tong University", "Zhejiang University", "Sun Yat-sen University", "CUHK-Shenzhen",
-    "NUS", "NTU (Singapore)", "UCL", "Imperial College London", "University of Toronto", "UBC", "University of Melbourne", "University of Sydney"]
+    "NUS", "NTU (Singapore)", "UCL", "Imperial College London", "University of Toronto", "UBC", "University of Melbourne", "University of Sydney"],
+  PRICING: { currency: "HK$", ratePerHour: 4, monthlyCap: 118, termPrice: 398, freeWeeklyHours: 1.5, paidWeeklyHours: 15, classReaders: 5, promoBonusHours: 3 }
 };
 
 export const CONFIG: Config = { ...DEFAULTS, ...(window.SIDENOTE_CONFIG || {}) };

@@ -2,7 +2,7 @@
 //   1. builds the app (npm run build: tsc --noEmit and vite build) unless --no-build
 //   2. the check scripts, all on the build: real5.js, zhscript.js, real3.js, zhcheck.js, upload.js, backend-text.js, courses.js,
 //      slides-later.js, search.js, sharing.js, signin.js, course-picker.js, failed-reason.js, brand.js, zh-hans.js and
-//      background-notes.js, stuck-lecture.js, quick-record.js, lecture-page.js, live-meta.js, help-privacy.js, kept.js, limits.js, formulas.js, review-pack.js,
+//      background-notes.js, stuck-lecture.js, quick-record.js, lecture-page.js, live-meta.js, help-privacy.js, kept.js, limits.js, billing.js, formulas.js, review-pack.js,
 //      retest.js, marks.js, ask.js, review.js, notes-edit.js and find.js
 //      (counts in EXPECT below)
 //   3. overflow5.js (no sideways scrolling at 10 widths, English, Traditional and Simplified Chinese) and printcheck.js (print view)
@@ -19,12 +19,14 @@ const opt = n => { const a = process.argv.find(x => x.startsWith('--' + n + '=')
 const TARGET = 'dist';
 const ONLY = opt('only') ? opt('only').split(',') : null;
 const want = n => !ONLY || ONLY.includes(n);
-const EXPECT = { real5: 65, zhscript: 17, real3: 11, zhcheck: 10, upload: 27, 'backend-text': 15, courses: 18, 'slides-later': 17, search: 20, sharing: 7, signin: 14, 'course-picker': 9, 'failed-reason': 7, brand: 19, 'zh-hans': 22, 'background-notes': 16, 'stuck-lecture': 19, 'quick-record': 19, 'lecture-page': 21, 'live-meta': 11, 'help-privacy': 12, kept: 9, limits: 17, formulas: 7, 'review-pack': 7, marks: 17, ask: 18, review: 23 };
+const EXPECT = { real5: 65, zhscript: 17, real3: 11, zhcheck: 10, upload: 27, 'backend-text': 15, courses: 18, 'slides-later': 17, search: 20, sharing: 7, signin: 14, 'course-picker': 9, 'failed-reason': 7, brand: 19, 'zh-hans': 22, 'background-notes': 16, 'stuck-lecture': 19, 'quick-record': 19, 'lecture-page': 21, 'live-meta': 11, 'help-privacy': 12, kept: 9, limits: 19, formulas: 7, 'review-pack': 7, marks: 17, ask: 18, review: 23 };
 const SCRIPTS = ['real5', 'zhscript', 'real3', 'zhcheck', 'upload', 'backend-text', 'courses', 'slides-later', 'search', 'sharing', 'signin', 'course-picker', 'failed-reason', 'brand', 'zh-hans', 'background-notes', 'stuck-lecture', 'quick-record', 'lecture-page', 'live-meta', 'help-privacy', 'kept', 'limits', 'formulas', 'review-pack', 'marks', 'ask', 'review'];
 EXPECT['slides-pack'] = 20; SCRIPTS.push('slides-pack');   // study packs made from the slides alone (slides-pack.js)
 
 // The retest of 2026-11-23 (retest.js), on a line of its own.
 EXPECT.retest = 18; SCRIPTS.push('retest');
+// billing.js (the plan page, paying, promo codes, #/r/CODE, #/pricing and #/terms: the billing pages of 2026-11-26).
+EXPECT.billing = 36; SCRIPTS.splice(SCRIPTS.indexOf('limits') + 1, 0, 'billing');
 // notes-edit.js (editing notes in place with notes2) and find.js (Find in your notes): the designer's round of 2026-11-26.
 EXPECT['notes-edit'] = 45; EXPECT.find = 28; SCRIPTS.push('notes-edit', 'find');
 // profile.js (the profile and consents asked once after signing in, and in Settings), added on its own lines.

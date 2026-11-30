@@ -30,6 +30,8 @@ import { Quiz } from "./lecture/Quiz";
 import { Ask } from "./lecture/Ask";
 import { deleteModal, detailsModal, moreMenu, refreshLecture, saveShared, setTab, share } from "./lecture/actions";
 import { limitModal } from "../ui/limit";
+import { quotaBlocked } from "../features/billing";
+import { quotaModal } from "./Plan";
 
 /* A card for a lecture with no notes: p is interface text (translated here), or backend text already wrapped so that it
    is shown as it is. */
@@ -90,9 +92,10 @@ function PackNote({ d }: { d: Detail }) { const { l, shared } = cur!;
   if (shared) return sample;
   if (up.id === l.id) return <>{sample}{up.state === "failed" ? <UploadFailed /> : <Uploading />}</>;
   if (l.source !== "slides") return sample;
-  /* A recording makes the pack one of the month's lectures: when those are used up, the window says so before a file is chosen. */
+  /* A recording uses recording time: when the week's free time is used up (pages/Plan.tsx), or the month's lectures on a
+     server that counts them, the window says so before a file is chosen. */
   const u = S.usage, full = !!u && u.lecturesLimit != null && u.lecturesThisMonth != null && u.lecturesThisMonth >= u.lecturesLimit;
-  const add = () => full ? limitModal("This month's lectures are used up, and a recording makes this pack one of them.") : document.getElementById("fAddRec")!.click();
+  const add = () => quotaBlocked(l.course) ? quotaModal() : full ? limitModal("This month's lectures are used up, and a recording makes this pack one of them.") : document.getElementById("fAddRec")!.click();
   return <>{sample}<input type="file" id="fAddRec" accept="audio/*,video/*" hidden onChange={e => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) addRecording(f); }} />
     <div className="sheet addrec noprint"><div className="grow"><b>{t("This pack covers what is on the slides.")}</b><div className="small">{t("Lecturers say the rest out loud: the worked examples, the hints about the exam. Record the class, or add a recording, and that half is added here.")}</div></div>
       <div className="brow"><button className="btn sm" data-act="addrec" onClick={add}>{t("Add a recording")}</button><a className="btn light sm" href="#/new" onClick={() => { nf.mode = "record"; nf.courseId = l.course; nf.err = ""; }}>{t("Record the next class")}</a></div></div></>;
@@ -139,9 +142,9 @@ export function LectureBody() {
   }
   const audio = hasAudio();
   /* How long a recording is kept depends on the student's plan. The backend may send audio.keptUntil (a date) or
-     audio.expired. Both notices link to the plans in Settings once the backend reports a plan-based limit (usage.audioDays). */
+     audio.expired. Both notices link to the plan page once the backend reports a plan-based limit (usage.audioDays). */
   const au = !shared && d.audio, left = au && au.keptUntil && !au.expired ? daysLeft(au.keptUntil) : null;
-  const plans = S.usage && S.usage.audioDays ? <span className="acts"><a className="ts" href="#/settings">{t("See plans")}</a></span> : null;
+  const plans = S.usage && S.usage.audioDays ? <span className="acts"><a className="ts" href="#/plan">{t("See plans")}</a></span> : null;
   const keep = au && au.expired ? <div className="alert calm noprint"><span className="tag grey">{loc("Recording", "錄音")}</span><span>{t("The recording of this lecture is no longer kept. The notes, transcript, flashcards and quiz are still here.")}</span>{plans}</div>
     : au && left != null && left >= 0 && left <= 7 ? <div className="alert noprint"><span className="tag amber">{loc("Recording", "錄音")}</span><span>{t("The recording of this lecture is kept until " + dayMon(au.keptUntil!) + (left ? ", " + plural(left, "more day") : ", which is today") + ". The notes stay after that.")}</span>{plans}</div> : null;
   const hasSlides = d.slides && d.slides.length;

@@ -1,6 +1,8 @@
 /* A limit of the student's plan (POST /lectures and POST /courses/:id/review-pack answer 429, or 402): a window that says
    so and offers the next step, not a red notice that is gone in a few seconds. The server's sentence says which limit
-   and when it resets; the window adds this month's count when /home gave it (usage.lecturesThisMonth / lecturesLimit). */
+   and when it resets; the window adds this month's count when /home gave it (usage.lecturesThisMonth / lecturesLimit).
+   Our server sends billing with GET /home, and a lecture refused for lack of recording time gets the windows of
+   pages/Plan.tsx (quotaModal) instead; this one is for a server without billing, and for a refused review pack. */
 import type { HttpError } from "../api/http";
 import type { Usage } from "../types";
 import { S, nf } from "../state/app";
@@ -22,5 +24,5 @@ export function limitModal(message: string, o: { slides?: boolean } = {}) {
     {line ? <p className="small muted num" style={{ marginTop: 8 }}>{t(line)}</p> : null}
     <p className="small muted" style={{ marginTop: 8 }}>{t("Everything you already have stays, and you can still read, share and review it.")}</p>
     {o.slides ? <p className="small" style={{ marginTop: 12 }}><a className="text" data-act="q-slides" href="#/new" onClick={() => { closeModal(); nf.mode = "slides"; nf.err = ""; bump(); }}>{t("Make a study pack from the slides instead")}</a>{" "}<span className="muted">{t("It needs no recording and does not use your recording time.")}</span></p> : null}
-    <div className="acts"><button className="btn plain" onClick={closeModal}>{t("Not now")}</button><a className="btn" data-act="seeplans" href="#/settings" onClick={closeModal}>{t("See the plans")}</a></div></>);
+    <div className="acts"><button className="btn plain" onClick={closeModal}>{t("Not now")}</button><a className="btn" data-act="seeplans" href="#/plan" onClick={closeModal}>{t("See the plans")}</a></div></>);
 }

@@ -1,6 +1,6 @@
 /* ---------- store: everything the screens read ----------
    Module-level objects, as in sidenote.html. Code changes them and then calls bump() (lib/bus.ts) to redraw. */
-import type { AskReply, Course, Detail, Lecture, NoteHit, Plans, Point, ReviewCard, ReviewPack, SchoolGuess, Settings, SharedReply, Source, Upcoming, Usage, User, Week } from "../types";
+import type { AskReply, BillingView, Course, Detail, Lecture, NoteHit, Point, ReviewCard, ReviewPack, SchoolGuess, Settings, SharedReply, Source, Upcoming, Usage, User, Week } from "../types";
 import type { StoredChunk } from "../lib/idb";
 import { CONFIG } from "../config";
 import { PALETTE, mins, ymd } from "../lib/helpers";
@@ -10,7 +10,10 @@ export interface Orphan { id: string; code: string; sec: number; chunks: StoredC
 export interface Store {
   token: string | null; user: User | null; courses: Course[]; lectures: Lecture[]; upcoming: Upcoming[]; week: Week | null;
   settings: Settings; usage: Usage | null; today: string | null; detail: Record<string, Detail | null>; shared: Record<string, SharedReply>;
-  pack: Record<string, ReviewPack>; plans: Plans | null; orphan: Orphan | null; homeLoaded: boolean; error: string | null; next: string | null;
+  pack: Record<string, ReviewPack>; orphan: Orphan | null; homeLoaded: boolean; error: string | null; next: string | null;
+  /* The student's plan and recording time, from GET /home (INTEGRATION.md 3.6, API-CHANGES.md 19); null when the server
+     sends none, and then no plan screen or line is shown (pages/Plan.tsx). */
+  billing: BillingView | null;
   reviewCount: number | null;   // flashcards not marked as known, from GET /home; null when the server does not say
   /* The school the email address points to, from GET /home, to fill in the profile form (pages/Profile.tsx). The profile itself is user.profile. */
   schoolGuess: SchoolGuess | null;
@@ -18,7 +21,7 @@ export interface Store {
   features: string[];
 }
 
-export const S: Store = { token: null, user: null, courses: [], lectures: [], upcoming: [], week: null, settings: { classLanguage: "en", zhDefault: true }, usage: null, today: null, detail: {}, shared: {}, pack: {}, plans: null, orphan: null, homeLoaded: false, error: null, next: null, reviewCount: null, schoolGuess: null, features: [] };
+export const S: Store = { token: null, user: null, courses: [], lectures: [], upcoming: [], week: null, settings: { classLanguage: "en", zhDefault: true }, usage: null, today: null, detail: {}, shared: {}, pack: {}, billing: null, orphan: null, homeLoaded: false, error: null, next: null, reviewCount: null, schoolGuess: null, features: [] };
 /* Whether the server takes the calls of a feature it lists in GET /home features. */
 export const can = (f: string) => S.features.includes(f);
 export const course = (id: string | null | undefined) => S.courses.find(c => c.id === id);
@@ -35,7 +38,7 @@ export const exHref = () => CONFIG.EXAMPLE_SHARE_ID ? "#/s/" + encodeURIComponen
 export const session = {
   load() { try { const s = JSON.parse(localStorage.getItem("sidenote.session") || "null"); if (s) { S.token = s.token; S.user = s.user; } } catch (e) {} },
   save() { try { localStorage.setItem("sidenote.session", JSON.stringify({ token: S.token, user: S.user })); } catch (e) {} },
-  clear() { S.token = null; S.user = null; S.homeLoaded = false; S.detail = {}; S.pack = {}; S.plans = null; S.reviewCount = null; S.settings = { classLanguage: "en", zhDefault: true }; S.schoolGuess = null; S.features = []; try { localStorage.removeItem("sidenote.session"); localStorage.removeItem("sidenote.welcomed"); } catch (e) {} }
+  clear() { S.token = null; S.user = null; S.homeLoaded = false; S.detail = {}; S.pack = {}; S.billing = null; S.reviewCount = null; S.settings = { classLanguage: "en", zhDefault: true }; S.schoolGuess = null; S.features = []; try { localStorage.removeItem("sidenote.session"); localStorage.removeItem("sidenote.welcomed"); } catch (e) {} }
 };
 
 /* ---------- screen state ---------- */
@@ -86,7 +89,10 @@ export const auth = { err: "", busy: false, code: "", name: "",
   /* SIGN_IN "email": the address and the code typed, which step is shown, whether the server asked for an invite code
      (invite: it answered 403) and what it said when the address is new to Halfold (need, shown as a note, not as an error).
      Kept as they are typed: every redraw draws the form anew. */
-  email: "", otp: "", step: "email" as "email" | "code", invite: false, need: "" };
+  email: "", otp: "", step: "email" as "email" | "code", invite: false, need: "",
+  /* A code from a classmate's link (#/r/CODE): kept in the invite code field, which then shows on the email sign-in's
+     second step too, and is sent with the first try (a new address signs up with it; a known one ignores it). */
+  link: "" };
 
 /* New lecture form. */
 export const nf = { mode: "record" as Source, courseId: null as string | null, title: "", lang: null as string | null, file: null as File | null, slides: null as File | null, link: "", err: "", busy: false };

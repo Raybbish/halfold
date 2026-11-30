@@ -221,7 +221,9 @@
 - `lecture` 和 `lectureId` 用来显示出处并链接回那堂课的那一秒。
 - 页面可以直接打印或存成 PDF。
 
-### 3.4 `GET /plans`
+### 3.4 `GET /plans`（前端已不再用，2026-11-30）
+
+前端现在读 `GET /home` 的 `billing`，方案页是 `#/plan`（见 `API-CHANGES.md` 第 19、20 节）；设置页不再显示这些卡片，付款完成后回到 `#/plan`。下面是以前的格式，留作记录。
 
 ```json
 {
@@ -276,11 +278,11 @@
 
 **额度**
 
-学习包不用录音，所以不计入每月的课堂数（`lecturesPerMonth`），也不占当天的录音分钟：建课时不检查，`quota` 表里不记。怎么给学习包计数（要不要另设上限）还没定，现在是不限。
+学习包不用录音，所以不占录音时长：建课时不检查，也没有次数限制（按每周时长收费以后，`API-CHANGES.md` 第 19 节）。
 
 **之后加录音**
 
-- 在学习包上 `POST /lectures/:id/recording`（multipart `file`）：课堂从此是 `source: "upload"`，按普通上传计数（先检查每月课堂数，超出 429）。
+- 在学习包上 `POST /lectures/:id/recording`（multipart `file`）：课堂从此是 `source: "upload"`，按普通上传算录音时长（文件传完时检查：没有时长了回 402 `free_quota` 或 `balance_empty`，每周满 15 小时回 429 `weekly_cap`，`API-CHANGES.md` 第 19 节）。前端在选文件之前就先看 `billing`：免费时长用完时直接弹出说明窗口。
 - 学习包已经写好（`ready`）或者失败了（`failed`）时，这个请求返回之前课堂就已经是 `processing`，按普通流程用录音加原来的课件重写笔记；之后前端照常调 `finishLecture`，只会拿到 `processing`。闪卡的"已掌握"记录会清空，因为闪卡会重写。学生在学习包上改过的要点和自己加的要点不会带到新笔记里。
 - 重写期间 `GET /lectures/:id` 的 `detail` 是 `null`，课堂页显示"正在写笔记"。
 - 学习包还在写（`processing`）时加录音返回 409：`Hal is still reading the slides. Add the recording when the study pack is ready.`
@@ -288,7 +290,7 @@
 
 **前端**
 
-- 新建课堂页最后一个选项是"Slides only, no recording"：只要课件，不问上课语言，按钮是"Make the study pack"。首页的录音卡片、落地页和"超出每月课堂数"的提示窗里都有链接直接打开这个选项。
+- 新建课堂页最后一个选项是"Slides only, no recording"：只要课件，不问上课语言，按钮是"Make the study pack"。落地页和"本周免费录音用完了"的窗口里都有链接直接打开这个选项。
 - 写的过程中课堂页显示"Hal is reading your slides"；失败时显示"This study pack could not be written"，说明课件还在，可以 Try again。
 - 学习包页面没有时间轴、逐字稿、播放器和"只看课件上没有的"开关；每个要点前显示"Slide N"。顶部有一张卡片：加录音（上传进度显示在这张卡片的位置），或者去录下一堂课。
 

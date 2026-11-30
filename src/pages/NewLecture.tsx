@@ -20,8 +20,9 @@ import { CAN_TAB } from "../features/recording/tabAudio";
 import { startUpload, uploading } from "../features/upload/upload";
 import { Shell, addCourseModal } from "../ui/Shell";
 import { openModal } from "../ui/Overlay";
-import { isLimit, limitModal } from "../ui/limit";
+import { isQuota, quotaBlocked } from "../features/billing";
 import { UsageNote } from "./Home";
+import { quotaModal } from "./Plan";
 
 type FileKey = "file" | "slides";
 function FileBox({ k, id, accept, empty }: { k: FileKey; id: string; accept: string; empty: ReactNode }) { const f = nf[k];
@@ -98,7 +99,7 @@ export function NewLecture() {
         {m === "slides" ? <p className="sub">{t("No recording is needed, and this does not use your recording time.")}</p> : null}
         {m === "record" ? <p className="sub">{t("Your browser will ask to use the microphone. On a laptop, recording continues while you use other tabs. On a phone, keep this page open and the screen on.")}</p> : null}
         {m === "tab" ? <p className="sub">{t("Your browser will ask what to share. Choose the tab that is playing the class and turn on the option to share tab audio.")}</p> : null}
-        {S.usage && m !== "slides" ? <p><UsageNote /></p> : null}</div></aside>
+        {(S.billing || S.usage) && m !== "slides" ? <p><UsageNote /></p> : null}</div></aside>
     </div>
   </Shell>;
 }
@@ -113,6 +114,9 @@ function submitNew() {
   if (nf.mode === "upload" && uploading()) return startFailed("Another upload is still running. Wait for it to finish first.");
   if (nf.mode === "link" && !/^https?:\/\/\S+\.\S+/.test(nf.link.trim())) return startFailed("Paste the full link, starting with https://");
   if (nf.mode === "slides" && !nf.slides) return startFailed("Choose the slide deck to read.");
+  /* The week's free time used up (GET /home billing): the window that explains it and offers the ways on, before the
+     microphone is asked for or a file sent. A study pack from the slides alone uses no recording time. */
+  if (nf.mode !== "slides" && quotaBlocked(nf.courseId)) { nf.err = ""; quotaModal(); return; }
   const recMode = nf.mode === "record" || nf.mode === "tab";
   if (recMode && S.usage && S.usage.minutesToday >= S.usage.minutesLimit) return startFailed("You have used today's recording minutes. Upload a recording instead, or come back tomorrow.");
   if (recMode && !store.get("recTip")) return recTipModal();
@@ -121,9 +125,10 @@ function submitNew() {
   act(async () => {
     try {
       const typed = nf.title.trim(); let lec: Lecture;
-      /* Over a limit of the plan: a window that explains it and offers the plans (ui/limit.tsx), on Home as on New lecture. */
+      /* No recording time left (402 or 429, with the reason): a window that explains it and offers the next step
+         (pages/Plan.tsx quotaModal), on Home as on New lecture. */
       try { lec = await api.createLecture({ courseId: nf.courseId!, title: typed || defaultTitle(), autoTitle: !typed, language: nf.lang!, source: nf.mode }); }
-      catch (e) { if (isLimit(e)) { nf.err = ""; limitModal((e as Error).message, { slides: true }); return; } throw e; }
+      catch (e) { if (isQuota(e)) { nf.err = ""; quotaModal(e); return; } throw e; }
       if (recMode) { const code = course(nf.courseId)!.code; store.set("lastCourse", nf.courseId!);
         if (!S.lectures.some(x => x.id === lec.id)) S.lectures.unshift(lec);
         /* The microphone (or the tab) was refused: the lecture just made is deleted again, and the reason shown. */
@@ -145,7 +150,8 @@ function submitNew() {
       /* A link the backend refuses (not public, mistyped): the lecture just made for it is deleted, so no empty lecture
          is left counting toward the month's lectures; the form keeps the link to correct. */
       try { await api.attachLink(lec.id, nf.link.trim()); }
-      catch (e) { api.deleteLecture(lec.id).catch(() => {}); throw e; }
+      catch (e) { api.deleteLecture(lec.id).catch(() => {}); S.lectures = S.lectures.filter(x => x.id !== lec.id);
+        if (isQuota(e)) { closeModal(); nf.err = ""; quotaModal(e); return; } throw e; }   // the recording time ran out meanwhile (the server checks again here)
       if (nf.slides) await api.uploadSlides(lec.id, nf.slides);
       done(); await finalize(lec.id, 0);
     } finally { nf.busy = false; if (R.a === "new") bump(); }   // enable the button again if the page is still showing (after an error)

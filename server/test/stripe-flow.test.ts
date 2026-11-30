@@ -142,7 +142,7 @@ test("test mode: the semester pass is bought in Checkout, paid, and a refund fro
   assert.equal(r.status, 200); assert.equal(r.body.url, "https://checkout.stripe.com/c/pay/cs_test_1");
   const made = fake.seen[0].body;
   assert.deepEqual([made.mode, made.line_items["0"].price_data.unit_amount, made.line_items["0"].price_data.currency, made.success_url, made.cancel_url, made.customer_email],
-    ["payment", "39800", "hkd", ORIGIN + "/#/settings", ORIGIN + "/#/settings", "ann@example.edu"]);
+    ["payment", "39800", "hkd", ORIGIN + "/#/plan", ORIGIN + "/#/plan", "ann@example.edu"]);
   assert.deepEqual(made.metadata, { user: me, kind: "term", until: last, amount: "39800" });
   assert.deepEqual(made.payment_intent_data.metadata, made.metadata);
   assert.equal((await plans()).current, "free");
@@ -193,7 +193,7 @@ test("test mode: a top up is paid in Checkout and added once; refunds from the D
   assert.equal(r.status, 200); assert.equal(r.body.url, "https://checkout.stripe.com/c/pay/cs_test_1");
   const made = fake.seen[0].body, price = made.line_items["0"].price_data;
   assert.deepEqual([made.mode, price.unit_amount, price.currency, price.product_data.name, made.success_url, made.cancel_url, made.customer_email],
-    ["payment", "11800", "hkd", "Halfold balance, HK$118", ORIGIN + "/#/settings", ORIGIN + "/#/settings", "ann@example.edu"]);
+    ["payment", "11800", "hkd", "Halfold balance, HK$118", ORIGIN + "/#/plan", ORIGIN + "/#/plan", "ann@example.edu"]);
   assert.deepEqual(made.metadata, { user: me, kind: "topup", amount: "11800" });
   assert.deepEqual(made.payment_intent_data.metadata, made.metadata);
   assert.equal(await balance(), 0);
