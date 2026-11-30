@@ -1,11 +1,14 @@
 /* ---------- the public prices (#/pricing) and the rules in full (#/terms) ----------
-   The designer's pricingPage() and termsPage() (74-billing.js, 2026-11-26). There is no account to ask on these pages, so
-   the numbers are CONFIG.PRICING (server/plans.json); inside the app they are the server's (pages/Plan.tsx). Our rules
-   differ from the designer's where Halfold decided so: everyone pays first (money added beforehand, no card on file,
-   nothing charged after a month ends), and a classmate's code gives recording time, not money. */
+   The designer's pricingPage() and termsPage() (74-billing.js, 2026-11-26), drawn as in the designer's 2026-11-23 file:
+   the public frame of the old pages (Doc.tsx PubPage), the price cards, the questions as headings. There is no account to
+   ask on these pages, so the numbers are CONFIG.PRICING (server/plans.json); inside the app they are the server's
+   (pages/Plan.tsx). Our rules differ from the designer's where Halfold decided so: everyone pays first (money added
+   beforehand, no card on file, nothing charged after a month ends), and a classmate's code gives recording time, not
+   money. */
 import { CONFIG } from "../config";
 import { loc, t } from "../i18n";
-import { DocPage, PubShell } from "./Doc";
+import { css } from "../ui/css";
+import { DocPage, PubPage } from "./Doc";
 import { PricingCards } from "./Plan";
 
 const QA = [["Why is there a ceiling?", "So that a heavy month cannot surprise you. Once a month reaches the ceiling, the rest of that month's recording costs nothing more."],
@@ -13,16 +16,15 @@ const QA = [["Why is there a ceiling?", "So that a heavy month cannot surprise y
   ["Is there anything to cancel?", "No. Nothing renews by itself, and you can turn pay as you go off whenever you like."],
   ["How do I pay?", "You add money first, by bank card, Alipay or WeChat Pay, and recording draws on it. The semester pass is one payment. Nothing is charged later."],
   ["What if the teacher already gives out notes?", "Then start there: a study pack from the slide deck is free. Recording adds what was said out loud and never written down."]];
-const Rules = () => <p style={{ marginTop: 22 }}><a className="text" href="#/terms">{t("How free time and paying work, in full →")}</a></p>;
 
 export function Pricing() { const P = CONFIG.PRICING, cap = P.currency + P.monthlyCap;
-  return <PubShell><div className="wrap page"><span className="meta" data-notr="">Recording plans</span><h1 style={{ maxWidth: "17em" }}>{loc("Free to start. Never more than " + cap + " a month.", "免費開始。一個月最多 " + cap + "。")}</h1>
-    <p className="lede">{t("Studying from the slides is free. Recording is free every week, and beyond that you pay only in the months you record.")}</p>
+  return <PubPage wide title={loc("Free to start. Never more than " + cap + " a month.", "免費開始。一個月最多 " + cap + "。")} lead={t("Studying from the slides is free. Recording is free every week, and beyond that you pay only in the months you record.")}>
     <PricingCards where="pub" />
-    <div className="section narrow faq" style={{ marginLeft: 0 }}>{QA.map(([q, a], i) => <details key={q} open={i === 0}><summary>{t(q)}</summary><p>{t(a)}</p></details>)}<Rules /></div></div></PubShell>; }
+    <div className="doc">{QA.map(([q, a]) => <div key={q}><h2>{t(q)}</h2><p>{t(a)}</p></div>)}
+      <p style={css("margin-top:28px")}><a href="#/terms">{t("How free time and paying work, in full →")}</a></p></div></PubPage>; }
 
 const L = (xs: string[]) => xs.map(x => t(x));
-export const Terms = () => <DocPage meta="Halfold rules" title="How free time and paying work" lead="The rules in full, in plain words. Prices are on the pricing page and in your account." after={<p className="section"><a className="text" href="#/pricing">{t("See the prices →")}</a></p>} sections={[
+export const Terms = () => <DocPage title="How free time and paying work" lead="The rules in full, in plain words. Prices are on the pricing page and in your account." after={<p style={css("margin-top:28px")}><a href="#/pricing">{t("See the prices →")}</a></p>} sections={[
   ["What is always free", L(["Study packs made from slide decks: explanations, key points, flashcards and a quiz.", "Reading the notes that classmates share with you.",
     "A set amount of recording every week. Your account shows how much. Time you do not use is not carried into the next week.",
     "Recording a course for your class. When enough classmates have read the notes you share for a course while signed in to Halfold, recording that course stops using your free time until the semester ends."])],

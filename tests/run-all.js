@@ -26,7 +26,7 @@ EXPECT['slides-pack'] = 20; SCRIPTS.push('slides-pack');   // study packs made f
 // The retest of 2026-11-23 (retest.js), on a line of its own.
 EXPECT.retest = 18; SCRIPTS.push('retest');
 // billing.js (the plan page, paying, promo codes, #/r/CODE, #/pricing and #/terms: the billing pages of 2026-11-26).
-EXPECT.billing = 36; SCRIPTS.splice(SCRIPTS.indexOf('limits') + 1, 0, 'billing');
+EXPECT.billing = 40; SCRIPTS.splice(SCRIPTS.indexOf('limits') + 1, 0, 'billing');
 // notes-edit.js (editing notes in place with notes2) and find.js (Find in your notes): the designer's round of 2026-11-26.
 EXPECT['notes-edit'] = 45; EXPECT.find = 28; SCRIPTS.push('notes-edit', 'find');
 // profile.js (the profile and consents asked once after signing in, and in Settings), added on its own lines.

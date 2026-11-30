@@ -530,3 +530,44 @@ sup,sub{font-size:.72em;line-height:0}
 .nudge:hover{text-decoration:none;border-color:var(--ink)}
 .nudge b{display:block;color:var(--ink)}
 .nudge .grow{flex:1}
+
+/* ---------- billing pages (designer 2026-11-23) ----------
+   The plan line (Home, New lecture, Settings), the plan page (#/plan), the price cards (also on #/pricing) and the windows
+   about paying and recording time (pages/Plan.tsx, pages/Pricing.tsx), as the designer drew them in this look. */
+a.usage{display:inline-block;margin-top:8px;color:var(--muted);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
+a.usage:hover{color:var(--ink)}
+.page-h a.usage{margin-top:0}
+.plan-grid{display:grid;grid-template-columns:1.1fr 1fr;gap:20px;align-items:start}
+.pcard{padding:22px 24px;min-width:0}   /* a grid cell: a long link or code shrinks its field, not the page */
+.pcard h2{font-size:18px;margin-bottom:10px}
+.pcard .lab{display:block;font-size:14px;font-weight:700;color:var(--muted)}
+.pcard .big{font-size:44px;font-weight:820;color:var(--ink);line-height:1.1;margin:4px 0 6px;letter-spacing:-.01em}
+.pcard .ubar{margin-top:12px}
+.ubar.thin{height:6px;margin:0 0 4px}
+.plan-h{font-size:20px;margin:30px 0 0}
+ul.ticks{list-style:none;padding:0;margin:0;display:grid;gap:9px}
+ul.ticks li{position:relative;padding-left:26px}
+ul.ticks li::before{content:"";position:absolute;left:2px;top:.42em;width:12px;height:7px;border-left:2.5px solid var(--green);border-bottom:2.5px solid var(--green);transform:rotate(-45deg)}
+.list.cf li{align-items:center;gap:16px;padding-left:0;padding-right:0}
+.list.cf b{color:var(--ink);min-width:96px}
+.pricegrid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:22px;align-items:stretch}
+.pricegrid.two{grid-template-columns:repeat(2,1fr)}
+.pricecard{background:var(--surface);border:2px solid var(--line);border-radius:var(--r-lg);padding:22px;display:flex;flex-direction:column;gap:10px;align-items:flex-start;min-width:0}
+.pricecard.hot{border-color:var(--ink);box-shadow:6px 6px 0 var(--yellow)}
+.pricecard.cur{border-color:var(--ink)}
+.pricecard>b{color:var(--ink);font-size:17px}
+.pricecard .price{font-size:25px;font-weight:820;color:var(--ink);line-height:1.2}
+.pricecard ul{margin:2px 0 6px;padding-left:18px;font-size:15px;flex:1;display:grid;gap:7px;align-content:start}
+.opts{display:grid;gap:10px}
+.opts.three{grid-template-columns:repeat(3,1fr)}
+.optrow{display:flex;flex-direction:column;gap:3px;text-align:left;padding:14px 16px;border:2px solid var(--line);border-radius:var(--r);background:var(--surface);font:inherit;color:inherit;cursor:pointer;text-decoration:none}
+.optrow:hover,.optrow:focus-visible{border-color:var(--ink);text-decoration:none}
+.optrow b{color:var(--ink);font-size:16px}
+.opts.three .optrow{align-items:center;text-align:center}
+/* The buttons at the foot of these windows: on the right, as in the other windows; "between" puts a line on the left. */
+.modal .btns{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:flex-end;margin-top:16px}
+.modal .btns.between{justify-content:space-between}
+.modal .btns.between>:last-child{margin-left:auto}   /* stays on the right when the line before it takes the whole row */
+.card.demo{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:14px 18px;margin-top:22px;border-style:dashed}
+.card.demo b{color:var(--ink)}
+@media (max-width:900px){.plan-grid,.pricegrid,.pricegrid.two{grid-template-columns:1fr}.opts.three{grid-template-columns:1fr}.pcard .big{font-size:36px}}
