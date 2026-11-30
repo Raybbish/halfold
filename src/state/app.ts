@@ -90,8 +90,8 @@ export const auth = { err: "", busy: false, code: "", name: "",
      (invite: it answered 403) and what it said when the address is new to Halfold (need, shown as a note, not as an error).
      Kept as they are typed: every redraw draws the form anew. */
   email: "", otp: "", step: "email" as "email" | "code", invite: false, need: "",
-  /* A code from a classmate's link (#/r/CODE): kept in the invite code field, which then shows on the email sign-in's
-     second step too, and is sent with the first try (a new address signs up with it; a known one ignores it). */
+  /* A code from a classmate's link (#/r/CODE): kept in the invite code field (on both steps of the email
+     sign-in), and is sent with the first try (a new address signs up with it; a known one ignores it). */
   link: "" };
 
 /* New lecture form. */

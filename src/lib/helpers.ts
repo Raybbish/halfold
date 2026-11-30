@@ -9,5 +9,3 @@ export const PALETTE = ["#FF6B57", "#7A5AF8", "#19B88A", "#2B59FF", "#E0B400"];
 export const ymd = (d: Date) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
 export const slug = (s: string) => String(s).toLowerCase().replace(/[^a-z0-9一-鿿]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "lecture";
 export const oneLine = (s: string) => String(s).replace(/\s+/g, " ").trim();
-/* Two digits: 01, 02 … 12 (from the Studio design of 2026-11-25, for the pages restyled after it). */
-export const pad2 = (n: number) => String(n).padStart(2, "0");

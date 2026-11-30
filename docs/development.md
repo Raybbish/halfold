@@ -16,7 +16,7 @@
 |---|---|
 | 1. 自动检查 102 项 | 全过：real5.js 65、zhscript.js 16、real3.js 11、zhcheck.js 10，示例模式和真后端模式都覆盖 |
 | 2. 外观对比 | `shots5.js` 路径：手机 390px 时 88 张中 87 张相同，375px 时 85 张相同；差异全在录音页的麦克风音量条（随实时音量变化，见 DIFFERENCES.md）。逐页整页截图 164 张：162 张相同，2 张只差抗锯齿噪点 |
-| 3. 横向滚动和打印 | 8 个宽度、两种语言都没有横向滚动；打印时导航、播放器、标签栏、按钮都隐藏 |
+| 3. 横向滚动和打印 | 9 个宽度、两种语言都没有横向滚动；打印时导航、播放器、标签栏、按钮都隐藏 |
 | 4. 工程质量 | `tsc --noEmit` 零错误，`npm run build` 零警告，浏览器控制台零报错，运行时依赖只有 react 和 react-dom |
 | 5. 真机走查 | **未做**，需要真的 iPhone 和 Android 手机，方法和记录表见 DIFFERENCES.md 第 4 节 |
 
@@ -118,7 +118,7 @@ npm test
 
 1. `npm run build`：`tsc --noEmit` 零错误，构建零警告。
 2. 下面的检查脚本，都只跑在构建产物 `dist` 上，每个脚本的项数写在 `tests/run-all.js` 的 `EXPECT` 里，对不上就算失败。
-3. `tests/overflow5.js`：8 个宽度、英文、繁体、简体三种语言没有横向滚动；`tests/printcheck.js`：打印时导航、播放器、按钮和编辑笔记的控件都隐藏。
+3. `tests/overflow5.js`：9 个宽度、英文、繁体、简体三种语言没有横向滚动；`tests/printcheck.js`：打印时导航、播放器、按钮和编辑笔记的控件都隐藏。
 4. `tests/shots5.js` 的走查路径在手机 390px 和 375px 各截一遍（关掉动画）。第一批（改名 Halfnote 之后）起**不再和 `reference/sidenote.html` 逐像素对比**：几乎每个页面的文字和图标都变了，比下去没有意义。截图留在 `tests/output/dist/shots5-390` 和 `shots5-375`，给人看；脚本只要求跑完没有控制台和页面报错。
 
 日志和截图在 `tests/output/`。
@@ -157,7 +157,7 @@ npm test
 | `tests/review.js` | 23 | 复习页：首页卡片和侧栏的数字、翻卡和键盘、记得和稍后、看完再来一遍、课堂页和复习页同步、出错提示、中文、示例数据、手机 |
 | `tests/profile.js` | 18 | 第一次登录后问一次的资料和两项同意（也在设置里）：学校从邮箱猜、七项资料一起存、跳过之后在首页提醒、换设备不再问、简体、示例模式 |
 | `tests/retest.js` | 18 | 2026-11-23 复测剩下的问题：中文界面的日期、中文解释默认开、课堂语言、示例笔记、等笔记时的标题、没有课件时没有 "Only what is not on the slides"、帮助页的登录一节、考试日期手动加 |
-| `tests/notes-edit.js` | 46 | 笔记就地编辑（服务器的 `features` 里有 `notes2` 时）：打字后离开就存、Enter 加一条、删除可撤销、星标、上下移动、恢复原文、改标题和要点、改闪卡，每个请求的字段和位置都核对；没有 `notes2` 的服务器仍是 "Edit notes" 加弹窗；课堂页用原来的样式（没有 Studio 的类）；中文；手机 |
+| `tests/notes-edit.js` | 46 | 笔记就地编辑（服务器的 `features` 里有 `notes2` 时）：打字后离开就存、Enter 加一条、删除可撤销、星标、上下移动、恢复原文、改标题和要点、改闪卡，每个请求的字段和位置都核对；没有 `notes2` 的服务器仍是 "Edit notes" 加弹窗；课堂页用原来的样式（没有只在 2026-11-25 Studio 改版里才有的类）；中文；手机 |
 | `tests/find.js` | 29 | `#/find`（在笔记里找）：从首页和课程页进入、按课堂分组、笔记、课题和逐字稿各自跳到那一处、繁体找到简体、没找到、不认识的课程、示例数据和真后端（`GET /search?find=1`）、简体、手机 |
 
 加上 `overflow5.js`、`printcheck.js` 和 `shots5.js`（390 和 375 两遍）。
@@ -195,17 +195,22 @@ src/
   main.tsx            启动顺序和全局监听（只注册一次）
   App.tsx             按路由选页面，取代 render()
   config.ts types.ts styles.css testBridge.ts
-  lib/                helpers、store（localStorage）、idb（IndexedDB）、bus（bump/refresh）
-  api/                http、api（示例和真实两个分支）、mock（示例数据）
+  lib/                helpers、store（localStorage）、idb（IndexedDB）、bus（bump/refresh）、find（查找的匹配规则）
+  api/                http、api（示例和真实两个分支）、mock、mockBilling、sample（示例数据）
   state/              app（S、state、R、cur、auth、nf）、router（route）、overlay（弹窗状态、busy、act、toast）
-  i18n/               zh（ZH、ZHR，原样搬）、index（LANG、trs、t、setLang）、zhScript（繁简）
+  i18n/               zh（ZH、ZHR，原样搬；ZH26 是 #38、#39 加的句子，简体繁体两种写法都写出来，在 ZH 之前查）、index（LANG、trs、t、loc、setLang）、t2s（简体字表）、zhScript（繁简）
   features/
     player/           player.ts（pl 和全部 pl* 函数）、PlayerBar.tsx（播放条）
     recording/        recorder、outbox、orphan、tabAudio、finish
+    notes/            edit.ts（笔记就地编辑：排队发送、撤销、重试）、watch.ts
+    upload/           upload.ts（后台上传录音和课件）
     export.ts         Markdown、Anki、逐字稿、打印、日历
-  ui/                 icons（图标和 Sid）、Overlay（画弹窗）、Shell（外壳、骨架屏、语言按钮）、useStore、css、form
-  pages/              Landing SignIn Home Course ReviewPack Settings Lecture Shared NewLecture Live；courseActions（改课程、删课程）
-    lecture/          Notes Slides Transcript Cards Quiz 五个标签页，parts（要点、时间轴、工具栏）、actions（按钮动作，包括移动课堂）
+    billing.ts        方案和录音时长（从 GET /home 的 billing 算出各页要显示的）
+    find.ts           查找页（#/find）的请求和状态
+    marks.ts search.ts packWatch.ts   课上标记、跨课堂搜索、复习包后台轮询
+  ui/                 icons（图标和 Hal）、Overlay（画弹窗）、Shell（外壳、骨架屏、语言按钮）、useStore、css、form、Fx、limit
+  pages/              Landing SignIn Home Course ReviewPack Review Settings Plan Pricing Find Doc Help Privacy Profile Lecture Shared NewLecture Live；courseActions（改课程、删课程）、radar（手动加考试日期）
+    lecture/          Notes Slides Transcript Cards Quiz Ask 六个标签页，parts（要点、时间轴、工具栏）、actions（按钮动作，包括移动课堂）
 tests/                检查脚本、harness、对比脚本；original/ 是没改过的原脚本
 reference/            冻结的 sidenote.html 和 INTEGRATION.md
 ```
