@@ -366,7 +366,7 @@ export const ZH: Record<string, string> = {
    zh_new_hant.json of the handoff), looked up before ZH. Three lines of the Find page are ours. */
 export const ZH26: Record<string, readonly [string, string]> = {
   "Plan and usage": ["方案与用量", "方案與用量"],
-  "Your plan": ["当前方案", "當前方案"],
+  "Your plan": ["你的方案", "你的方案"],
   "Not saved yet. Halfold keeps trying.": ["还没保存上，Halfold 会继续尝试。", "還沒儲存上，Halfold 會繼續嘗試。"],
   "Saving": ["正在保存", "正在儲存"],
   "All changes saved": ["已全部保存", "已全部儲存"],
