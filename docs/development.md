@@ -118,7 +118,7 @@ npm test
 
 1. `npm run build`：`tsc --noEmit` 零错误，构建零警告。
 2. 下面的检查脚本，都只跑在构建产物 `dist` 上，每个脚本的项数写在 `tests/run-all.js` 的 `EXPECT` 里，对不上就算失败。
-3. `tests/overflow5.js`：8 个宽度、英文、繁体、简体三种语言没有横向滚动；`tests/printcheck.js`：打印时导航、播放器、按钮都隐藏。
+3. `tests/overflow5.js`：8 个宽度、英文、繁体、简体三种语言没有横向滚动；`tests/printcheck.js`：打印时导航、播放器、按钮和编辑笔记的控件都隐藏。
 4. `tests/shots5.js` 的走查路径在手机 390px 和 375px 各截一遍（关掉动画）。第一批（改名 Halfnote 之后）起**不再和 `reference/sidenote.html` 逐像素对比**：几乎每个页面的文字和图标都变了，比下去没有意义。截图留在 `tests/output/dist/shots5-390` 和 `shots5-375`，给人看；脚本只要求跑完没有控制台和页面报错。
 
 日志和截图在 `tests/output/`。
@@ -148,13 +148,17 @@ npm test
 | `tests/help-privacy.js` | 12 | 联系邮箱（后端设了 `CONTACT_EMAIL` 时显示成邮件链接）；公开的 Help 和 Privacy 页、落地页顶栏和页脚；Help 只说这个应用有的功能 |
 | `tests/kept.js` | 9 | 保留我们自己的东西里别处没人盯着的几条：手机顶栏、底部导航、`#/courses`、"See plans"（到方案页）、分享窗口说明录音不公开（分享页不带链接、失败原因和来源由服务器测试 `server/test/links.test.ts` 盯着） |
 | `tests/limits.js` | 19 | 录音时长不够时的窗口（按 402/429 的 `reason`）：免费时长用完（在 `billing` 已经说用完时，开麦克风、选文件之前就弹）、余额用完、每周上限（付费方案和替全班录的课）、视频链接被拒；复习包不限；没有 `billing` 的服务器用原来的窗口；中文 |
-| `tests/billing.js` | 36 | 方案页 `#/plan`（免费时长、本月和余额、学期通、替全班录的课、推广码、自己的推广码和链接，不显示分成）、设置页只剩一行；先增值再用（`POST /billing/topup`、`POST /billing/payg {method:"balance"}`、`DELETE /billing/payg`、`POST /checkout`，Stripe 页面或“付款功能还没开通”）；`#/r/CODE`（登录页填好邀请码、邮箱登录第一次就发、登录后用一次）；登录的读者打开分享页带 token；`#/pricing`、`#/terms` 说先付后用；繁简中文 |
+| `tests/billing.js` | 40 | 方案页 `#/plan`（免费时长、本月和余额、学期通、替全班录的课、推广码、自己的推广码和链接，不显示分成）、设置页只剩一行；先增值再用（`POST /billing/topup`、`POST /billing/payg {method:"balance"}`、`DELETE /billing/payg`、`POST /checkout`，Stripe 页面或“付款功能还没开通”）；`#/r/CODE`（登录页填好邀请码、邮箱登录第一次就发、登录后用一次）；登录的读者打开分享页带 token；`#/pricing`、`#/terms` 说先付后用；没登录时的公开页顶栏有 Hal 和 Sign in、`#/r/CODE` 的登录页用原来的外壳；方案页的中文（繁体）；没有银行卡、月底扣费和分成；繁简中文 |
 | `tests/formulas.js` | 7 | 笔记、中文解释、闪卡、测验里的公式显示成上下标，其他文字不当作标记 |
 | `tests/review-pack.js` | 7 | 复习包在后台制作：页面显示正在制作并自己检查，别的页面有带链接的提示，刷新后接着查，502 时说明，中文 |
 | `tests/slides-pack.js` | 20 | 只用课件做的学习包：新建课堂的 Slides only、首页和落地页和超额提示窗里的入口、"Hal is reading your slides"、学习包页面（没有时间、时间轴、逐字稿，每点标 Slide N）、列表里的 Slides 标记、失败和 Try again、服务器拒收 PDF、之后加录音和超额；中文 |
 | `tests/marks.js` | 17 | 录音页的"Important / Lost me"发出标记并存在本机，课堂页"Your marks from class"（服务器的加本机多的，按时间，点时间从前 15 秒放），分享页没有，中文 |
 | `tests/ask.js` | 18 | 课堂页"Ask"标签：发问题、答案和"Where it was said"、点时间跳过去，出错时的说明，换课后迟到的答案不显示，分享页没有，示例数据版本，中文 |
 | `tests/review.js` | 23 | 复习页：首页卡片和侧栏的数字、翻卡和键盘、记得和稍后、看完再来一遍、课堂页和复习页同步、出错提示、中文、示例数据、手机 |
+| `tests/profile.js` | 18 | 第一次登录后问一次的资料和两项同意（也在设置里）：学校从邮箱猜、七项资料一起存、跳过之后在首页提醒、换设备不再问、简体、示例模式 |
+| `tests/retest.js` | 18 | 2026-11-23 复测剩下的问题：中文界面的日期、中文解释默认开、课堂语言、示例笔记、等笔记时的标题、没有课件时没有 "Only what is not on the slides"、帮助页的登录一节、考试日期手动加 |
+| `tests/notes-edit.js` | 46 | 笔记就地编辑（服务器的 `features` 里有 `notes2` 时）：打字后离开就存、Enter 加一条、删除可撤销、星标、上下移动、恢复原文、改标题和要点、改闪卡，每个请求的字段和位置都核对；没有 `notes2` 的服务器仍是 "Edit notes" 加弹窗；课堂页用原来的样式（没有 Studio 的类）；中文；手机 |
+| `tests/find.js` | 29 | `#/find`（在笔记里找）：从首页和课程页进入、按课堂分组、笔记、课题和逐字稿各自跳到那一处、繁体找到简体、没找到、不认识的课程、示例数据和真后端（`GET /search?find=1`）、简体、手机 |
 
 加上 `overflow5.js`、`printcheck.js` 和 `shots5.js`（390 和 375 两遍）。
 
