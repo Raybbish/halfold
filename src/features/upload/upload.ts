@@ -16,6 +16,8 @@ import { CONFIG } from "../../config";
 import { R, S, cur, lecture } from "../../state/app";
 import { toast } from "../../state/overlay";
 import { finalize } from "../recording/finish";
+import { isQuota } from "../billing";
+import { quotaModal } from "../../pages/Plan";
 
 export const up = { id: null as string | null, name: "", file: null as File | null, slides: null as File | null, loaded: 0, total: 0, state: "" as "" | "sending" | "failed", err: "", keep: false };
 /* Stops the requests of the upload that is running. A new one for each try, so a stopped try notices it is no longer current. */
@@ -78,6 +80,7 @@ export async function runUpload() {
     if (!mine()) return;   // cancelled
     stop = null; up.state = "failed"; up.err = reason(e); bump();
     if (!here(id)) toast("The upload did not finish.", { error: true, href: href(id) });
+    else if (isQuota(e)) quotaModal(e);   // the recording time ran out while the file was going (the server checks again when it arrives)
   }
 }
 

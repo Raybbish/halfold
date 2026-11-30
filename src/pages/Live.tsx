@@ -14,6 +14,7 @@ import { live, togglePause, saveLiveMeta } from "../features/recording/recorder"
 import { doDiscard, endLive, recap } from "../features/recording/finish";
 import { addMark } from "../features/marks";
 import { Shell } from "../ui/Shell";
+import { UsageLive } from "./Plan";
 import { openModal } from "../ui/Overlay";
 
 const Stream = () => live.segs.length ? <>{live.segs.map((s, i) => <div key={i} className="seg-line"><span className="ts">{fmt(s.t)}</span><div data-notr="">{s.text}</div></div>)}</> : <p className="muted" style={{ padding: 14 }}>{t("Text appears about half a minute after the lecturer starts speaking.")}</p>;
@@ -27,7 +28,7 @@ export function Live() {
     <span className="meta" data-notr="">{"Recording　/　" + live.courseCode}</span><h1>{t(live.source === "tab" ? "Online class" : "Class recording")}</h1>
     <div className={"lined panel live-top" + (live.paused ? " paused" : "")}><p className="sub">{t(live.paused ? "Paused" : "Recording")}</p>
       <div className="bigtime clk" aria-label={t("Recording time")} data-notr="">{clock2(live.sec)}</div>{live.mic === "on" ? <div className="lvl" title={t("Microphone level")}><b id="lvl"></b></div> : null}
-      <div className="row"><button className="btn light" data-act="pause" onClick={togglePause}>{t(live.paused ? "Resume" : "Pause")}</button><button className="btn" data-act="end" onClick={endLive}>{t("End and make notes")}</button><button className="ts quiet" data-act="discard" onClick={discardModal}>{t("Discard")}</button></div></div>
+      <div className="row"><button className="btn light" data-act="pause" onClick={togglePause}>{t(live.paused ? "Resume" : "Pause")}</button><button className="btn" data-act="end" onClick={endLive}>{t("End and make notes")}</button><button className="ts quiet" data-act="discard" onClick={discardModal}>{t("Discard")}</button></div><UsageLive /></div>
     {live.micNote ? <div className="alert"><span className="tag amber">{t("Microphone")}</span><span>{t(live.micNote + (live.mic === "none" && CONFIG.USE_MOCK ? " The sample transcript below still plays so you can see the screen." : ""))}</span></div> : null}
     {live.netNote ? <div className="alert"><span className="tag amber">{t("Connection")}</span><span>{t(live.netNote)}</span></div> : null}
     <div id="liveAlert"><LiveAlert /></div>

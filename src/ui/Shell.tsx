@@ -21,9 +21,10 @@ import { val } from "./form";
 /* The options are the languages' own names, so they stay as they are (data-notr); the label is translated. */
 export const LangBtn = () => <select className="lang" data-notr="" value={LANG} onChange={e => setLang(e.currentTarget.value)} aria-label={t("Switch language")}><option value="en">EN</option><option value="zh-Hans">简体</option><option value="zh-Hant">繁體</option></select>;
 
-/* The footer: what the notes are, Help and Privacy, and the language on signed-in pages (public pages have it in the top bar). */
+/* The footer: what the notes are, Pricing, the rules (#/terms), Help and Privacy, and the language on signed-in pages (public
+   pages have it in the top bar). */
 export const Footer = ({ withLang }: { withLang: boolean }) => <footer className="ft"><div><p>{t("Notes are written by AI from your recording and can contain mistakes. Check dates and requirements against your lecturer's announcements.")}</p>
-  <nav aria-label={t("Footer")}><a href="#/help">{t("Help")}</a><a href="#/privacy">{t("Privacy")}</a>{withLang ? <LangBtn /> : null}</nav></div></footer>;
+  <nav aria-label={t("Footer")}><a href="#/pricing">{t("Pricing")}</a><a href="#/terms">{t("Rules")}</a><a href="#/help">{t("Help")}</a><a href="#/privacy">{t("Privacy")}</a>{withLang ? <LangBtn /> : null}</nav></div></footer>;
 
 const toMain = (e: { preventDefault(): void }) => { e.preventDefault(); const m = document.getElementById("main"); if (m) m.focus(); };
 function Frame({ nav, home, pub, top, children }: { nav: ReactNode; home: string; pub: boolean; top?: ReactNode; children: ReactNode }) {
@@ -55,6 +56,7 @@ export function PubShell({ children, jump, minimal, back, backLabel, onBack, top
   const nav = minimal ? <><a href={back || "#/"} onClick={onBack}>{t(backLabel || "Back to the home page")}</a><LangBtn /></>
     : <>{jump ? <><button className="jumpnav" type="button" onClick={() => jumpTo("class-inputs")}>{t("How it works")}</button><button className="jumpnav" type="button" onClick={() => jumpTo("faq-heading")}>{t("Questions")}</button></> : null}
       {ex ? <a className={LANG === "en" ? "hide-m" : ""} href={ex} {...(here ? { "aria-current": "page" as const } : {})}>{t("Example notes")}</a> : null}
+      <a className="hide-m" href="#/pricing" {...(R.a === "pricing" ? { "aria-current": "page" as const } : {})}>{t("Pricing")}</a>
       <a href="#/help" {...(R.a === "help" ? { "aria-current": "page" as const } : {})}>{t("Help")}</a><LangBtn />
       {cta || (S.token ? <a className="btn light" href="#/home">{t("My lectures")}</a> : <a className="btn light" href="#/signin">{t("Sign in")}</a>)}</>;
   return <div className="pub"><Frame nav={nav} home="#/" pub top={top}>{children}</Frame></div>;

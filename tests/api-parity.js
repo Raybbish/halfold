@@ -20,7 +20,6 @@ const CALLS = async () => {
   out.packBefore = await api.getReviewPack('econ1001');
   out.makePack = await api.makeReviewPack('econ1001');
   out.packAfter = await api.getReviewPack('econ1001');
-  out.plans = await api.getPlans();
   out.checkout = await api.startCheckout('plus');
   out.addPoint = await api.addPoint('econ-w9', 0, 'Mine');
   out.retry = await api.retryLecture('econ-w8');
@@ -51,6 +50,9 @@ async function run(target) {
      which the sample build shows in Settings. Everything else must still match. */
   if (b.data) delete b.data.profile;
   if (b.getHome && b.getHome.user) delete b.getHome.user.profile;
+  /* Also added after it: the plan and recording time (billing, the billing pages of 2026-11-26; api/mockBilling.ts). GET
+     /plans is no longer asked for (the plan page reads billing), so it is not compared. */
+  if (b.getHome) delete b.getHome.billing;
   /* Changed on purpose after the migration: Chinese explanations are on by default (retest of 2026-11-23, handoff item
      6), where sidenote.html had them off. Compared as sidenote.html had it; everything else in settings still counts. */
   for (const s of [b.data && b.data.settings, b.getHome && b.getHome.settings]) if (s && s.zhDefault === true) s.zhDefault = false;

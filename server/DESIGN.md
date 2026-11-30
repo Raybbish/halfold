@@ -805,7 +805,7 @@ webhook 用到：`checkout.session.completed`、`checkout.session.async_payment_
 - **录音保留**（`audio.ts keptUntil`）：付费期间一直保留（`Billing.keepsForGood`：学期通有效；或按小时付开着、而且至少一次充值 Checkout 付成功了，只打开不花钱，不能光靠它一直保留）；其余保留 `free.audioDays` 天，从课那天、计划开始那天（`plans_since`）、付费最近一次结束那天（`Billing.paidEnd`：过了的 `term_until`、`payg_off_at` 里较晚的）、旧通行证结束那天（`passes.until`，还没到就是会结束的那天：上线后第一次启动的清理不会删掉旧付费用户的录音）里最晚的算起。`GET /home` 的 `usage.audioDays` 按同一条规则给。
 - **日志**（spec 里“只记日志”的那几处，`[billing]` 开头，只有 id 和码）：用推广码注册的新账号（`login.ts`）、用掉一个推广码（`usePromo`）、推荐人得到 1 小时（`noted`）、一门课的读者数到了 `classReaders`（`readerCame`）、一堂课按替全班免费记账（`counted`）。
 - **`npm run plan`**：`list`、`show`（本周已录和免费剩余、本月付费秒数和金额、推广时长、学期通买了几天和录了多久）、`give --hours N`（推广时长）、`give --term-until YYYY-MM-DD`（`Billing.giveTerm`：学期通到那天结束，清空 `term_checkout`；`term_until` 存的是那天结束的时刻，即下一天香港 0 点）。
-- **付款后回到哪里**：`successUrl`、`cancelUrl` 是 `<站点>/#/settings`（`billing.ts PAID_RETURN`）：现在的前端没有 `#/plan`，回到那里是 “Page not found”。加方案页的前端 PR 把它改成 `#/plan`。
+- **付款后回到哪里**：`successUrl`、`cancelUrl` 是 `<站点>/#/plan`（`billing.ts PAID_RETURN`），前端的方案页（2026-11-30 起；之前是 `#/settings`）。
 
 ## 还没做（后面几步）
 

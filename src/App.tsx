@@ -23,16 +23,18 @@ import { Live } from "./pages/Live";
 import { Help } from "./pages/Help";
 import { Privacy } from "./pages/Privacy";
 import { Welcome } from "./pages/Profile";
+import { PlanPage } from "./pages/Plan";
+import { Pricing, Terms } from "./pages/Pricing";
 
 function page(a: string, b: string): ReactNode {
   return a === "home" ? <Home /> : a === "course" ? <Course id={b} /> : a === "courses" ? <Courses />
     : a === "lecture" ? <LecturePage id={b} /> : a === "s" ? <Shared id={b} /> : a === "new" ? <NewLecture />
     : a === "live" ? <Live /> : a === "pack" ? <ReviewPack id={b} /> : a === "review" ? <Review /> : a === "settings" ? <Settings />
-    : a === "help" ? <Help /> : a === "privacy" ? <Privacy /> : a === "signin" ? <SignIn /> : a === "welcome" ? <Welcome /> : a === "" ? <Landing /> : <Shell active=""><Problem title="Page not found" text="That address does not match anything in Halfold." /></Shell>;
+    : a === "help" ? <Help /> : a === "privacy" ? <Privacy /> : a === "plan" ? <PlanPage /> : a === "pricing" ? <Pricing /> : a === "terms" ? <Terms /> : a === "signin" ? <SignIn /> : a === "welcome" ? <Welcome /> : a === "" ? <Landing /> : <Shell active=""><Problem title="Page not found" text="That address does not match anything in Halfold." /></Shell>;
 }
 
 /* The browser tab's title for each page (the Studio design's TITLES); a lecture's is its title, a course's its code. */
-const TITLES: Record<string, string> = { home: "My lectures", courses: "Courses", new: "New lecture", live: "Recording", review: "Today's review", settings: "Settings", help: "Help", privacy: "Privacy", signin: "Sign in to Halfold", welcome: "Where do you study?", pack: "Exam review pack" };
+const TITLES: Record<string, string> = { home: "My lectures", courses: "Courses", new: "New lecture", live: "Recording", review: "Today's review", settings: "Settings", help: "Help", privacy: "Privacy", signin: "Sign in to Halfold", welcome: "Where do you study?", pack: "Exam review pack", plan: "Plan and recording time", pricing: "Pricing", terms: "How free time and paying work" };
 export const HOME_TITLE = "Halfold · Catch what the slides miss.";
 function pageTitle() { const { a, b } = R;
   const l = view.loader === null && !S.error ? (a === "lecture" ? lecture(b) : a === "s" && S.shared[b] ? S.shared[b].lecture : undefined) : undefined;

@@ -816,12 +816,12 @@
 
 ### 旧的 `usage`（给现在的设置页）
 
-`minutesToday` 照旧；`minutesLimit` 固定 1440（一天，等于不拦）；不再给 `lecturesThisMonth`、`lecturesLimit`；`audioDays` 只在录音不是一直保留时给（和 `detail.audio.keptUntil` 一致：学期通有效、或按小时付开着且充值付过，才不给）。前端换成方案页后去掉。
+`minutesToday` 照旧；`minutesLimit` 固定 1440（一天，等于不拦）；不再给 `lecturesThisMonth`、`lecturesLimit`；`audioDays` 只在录音不是一直保留时给（和 `detail.audio.keptUntil` 一致：学期通有效、或按小时付开着且充值付过，才不给）。第 20 节的前端：设置页不再显示它（只显示 `billing` 的一行），`audioDays` 改在方案页显示；没有 `billing` 的服务器，首页和新建课堂页照旧显示分钟数。
 
 ### `GET /plans`、`POST /checkout`（学期通）
 
-- `GET /plans`：两张卡片 `free`（Free）和 `term`（Semester pass，“HK$398 until <日期>”）。`current` 学期通有效时是 `term`，否则 `free`（按小时付也是 `free` 那张）。卡片上的句子是新的，`src/i18n/zh.ts` 里还没有它们的中文，中文界面显示英文原句。
-- `POST /checkout`：`{ planId: "term" }` 回 `{ url }`，Stripe Checkout 买学期通，付款后（成功或取消）都回到 `<站点>/#/settings`（现在的前端没有 `#/plan`；加方案页的前端 PR 把它改成 `#/plan`，在 `server/src/billing.ts` 的 `PAID_RETURN`）。金额 HK$398，商品名 “Halfold semester pass, until <日期>”，到的是第一个离今天至少 28 天的学期最后一天（`plans.json` 的 `term.ends`、`term.minDays`）。没配 Stripe key 时 `{ url: null }`。学期通还在时 409（说明到哪天；不接在后面，免得付两次）；`term.ends` 里没有可用的日期时 409。其他 `planId`（包括旧的 `plus-month`）404。
+- `GET /plans`：两张卡片 `free`（Free）和 `term`（Semester pass，“HK$398 until <日期>”）。`current` 学期通有效时是 `term`，否则 `free`（按小时付也是 `free` 那张）。第 20 节的前端不再读它（方案页读 `GET /home` 的 `billing`），留给旧的前端。
+- `POST /checkout`：`{ planId: "term" }` 回 `{ url }`，Stripe Checkout 买学期通，付款后（成功或取消）都回到 `<站点>/#/plan`（前端的方案页；`server/src/billing.ts` 的 `PAID_RETURN`，第 20 节之前是 `#/settings`）。金额 HK$398，商品名 “Halfold semester pass, until <日期>”，到的是第一个离今天至少 28 天的学期最后一天（`plans.json` 的 `term.ends`、`term.minDays`）。没配 Stripe key 时 `{ url: null }`。学期通还在时 409（说明到哪天；不接在后面，免得付两次）；`term.ends` 里没有可用的日期时 409。其他 `planId`（包括旧的 `plus-month`）404。
 - 付完（webhook，或回到页面时 `GET /home`、`GET /plans` 去问 Stripe）学期通到那天香港时间 23:59:59。
 - 退款：在 Stripe 后台全额退款或争议输了，学期通马上结束；部分退款不动。结束后回到免费，或按小时付（如果开着）。同一个学生付了两张学期通（同一天的付了两次，比如慢的付款方式晚到）时，退掉其中一张，另一张还在付着的照样有效（到它自己那天）；`npm run plan -- give --term-until` 手动给的学期通，退 Stripe 的那张不影响它。
 
@@ -832,7 +832,7 @@
 - `POST /billing/payg {method}`：`method` 是 `"balance"`（或不给）时打开按小时付，回 `{ url: null }`（余额为 0 也能打开，之后再充值）。其他值（比如 `"card"`）回 400：“Pay as you go works by adding money first: choose Add money.”。已经开着再开不变。
 - `DELETE /billing/payg`：关掉，回 204。余额留着，再打开还能用；关掉期间录音不扣余额，和免费方案一样。关掉那天起录音再留 30 天，之后再关一次不会把这一天往后挪。
 - 录音一直保留要按小时付开着、而且至少有一次充值付成功了：只打开、没充过钱的，录音和免费方案一样留 30 天（打开不花钱，不能光靠它让录音一直留着）。
-- `POST /billing/topup {amount}`：`amount` 是港币整数，HK$20 到 HK$2000（`payg.minTopUp`、`payg.maxTopUp`），不是整数、是字符串或超出范围回 400（“Choose a whole amount from HK$20 to HK$2000.”）。回 `{ url }`：Stripe Checkout，商品名 “Halfold balance, HK$118”，付完或取消都回到 `<站点>/#/settings`（和学期通一样，前端 PR 改成 `#/plan`）；没配 Stripe key 时 `{ url: null }`；Stripe 连不上 502。打开 Checkout 的同时打开按小时付。同一个学生之前还开着的 Checkout（包括学期通的）会先关掉，只有最新的能付。
+- `POST /billing/topup {amount}`：`amount` 是港币整数，HK$20 到 HK$2000（`payg.minTopUp`、`payg.maxTopUp`），不是整数、是字符串或超出范围回 400（“Choose a whole amount from HK$20 to HK$2000.”）。回 `{ url }`：Stripe Checkout，商品名 “Halfold balance, HK$118”，付完或取消都回到 `<站点>/#/plan`（和学期通一样）；没配 Stripe key 时 `{ url: null }`；Stripe 连不上 502。打开 Checkout 的同时打开按小时付。同一个学生之前还开着的 Checkout（包括学期通的）会先关掉，只有最新的能付。
 - 进账：付完（webhook，或回到页面时去问 Stripe）余额加上这次的金额，同一个 Checkout 不管 Stripe 说几次只加一次。慢的付款方式（`payment_status: "unpaid"`）等 `checkout.session.async_payment_succeeded` 才加；失败或过期的不加。
 - 扣钱：免费时长和推广时长先用，超出的每小时 HK$4，按分四舍五入；一个自然月（香港时间）扣到 HK$118 为止，之后那个月的录音不要钱。余额不够时扣到 0，剩下的秒数和免费方案一样从下周的免费时长扣。写笔记失败的课把钱退回余额，重试成功后只扣一次。
 - 退款：在 Stripe 后台对一笔充值退款（全额或部分，几次都行），余额减去这次新退的部分；同一个通知来两次、先到的是后一次退款都只算一次。争议输了算退回剩下的全部。退的钱已经花掉时余额会变成负数（只有退款会这样，服务器记一行警告），之后免费时长用完就不能开始新课，直到再充值。
@@ -862,3 +862,23 @@ body `{ code }`（不分大小写，空格去掉），成功回 `{ billing }`（
 - `server/plans.json` 的 `term.ends` 要填学校校历里每个学期的最后一天（升序）；没有一个离今天至少 28 天的，启动时警告，学期通卖不了。
 - 以前买过通行证的学生（旧的 `passes` 表）：现在是免费方案，但录音从旧通行证结束那天（还没到的话就是会结束的那天）起再留 30 天，所以上线时启动的清理不会删掉他们付费期间录的课。
 - 要在 Stripe 测试模式里真的走一遍：充值、学期通、退款（自动测试用的是假 Stripe）。
+
+## 20. 方案页和收费页：前端（2026-11-30）
+
+设计师 11 月 26 日的收费页面（`74-billing.js`）搬到了我们的 React 前端（`src/pages/Plan.tsx`、`src/pages/Pricing.tsx`、`src/features/billing.ts`），用第 19 节的接口。服务器只改了一处：付款后回到 `#/plan`（`server/src/billing.ts` 的 `PAID_RETURN`，之前是 `#/settings`）。
+
+**页面**
+
+- `#/plan`（要登录）：现在的方案、本周还剩的免费时长或本月花了多少、余额、增值、打开和关闭按小时付、买学期通、填推广码、学生自己的推广码和链接、替全班录的课（读者数）。数字全部来自 `GET /home` 的 `billing`；服务器不给 `billing` 时页面只说方案还没开放。设置页只剩一行和一个“查看方案”的链接，不再有 `GET /plans` 的卡片和 `usage` 的分钟数。
+- `#/pricing`、`#/terms`（公开）：价格和完整规则。没有账户可问，价格用前端 `CONFIG.PRICING`（和 `server/plans.json` 一样：HK$4/小时、每月最多 HK$118、学期通 HK$398、每周免费 1.5 小时、付费每周 15 小时、5 位读者、推广码 3 小时），可以用 `window.SIDENOTE_CONFIG.PRICING` 改。页脚多了“收费”和“规则”，公开页的顶栏多了“收费”。
+- `#/r/CODE`：同学的推广链接。没登录：打开登录页，邀请码一栏填好这个码（邮箱登录时第二步也显示这一栏，第一次就一起发出去；新邮箱用它注册，旧邮箱照常登录）。登录了：去 `#/plan`，推广码一栏填好，学生点“使用”才发（不行时看得到服务器的原因）。没登录时打开的链接，码也记在这台设备上：登录后读到 `GET /home`，账户还没用过码就悄悄 `POST /billing/promo` 一次（不行就算了；用这个码注册的新账户已经有了，不再发）。
+
+**调用**
+
+- `POST /checkout {planId: "term"}`、`POST /billing/payg {method: "balance"}`（一定带 JSON body）、`DELETE /billing/payg`、`POST /billing/topup {amount}`（只给 `payg.topUpOptions` 里的金额；`billing` 里没有 `minTopUp`、`maxTopUp`，所以没有自己填金额的地方）、`POST /billing/promo {code}`。回来的 `url` 直接跳过去；`url` 是 `null`（没配 Stripe）时显示“付款功能还没开通”，什么都没变。
+- 打开按小时付：余额是 0 时直接让学生选增值金额（`POST /billing/topup` 会顺便打开）；之前关掉时还有余额的，可以直接打开（`POST /billing/payg`）。
+- 402 / 429 的 `reason` 选窗口：`free_quota` 是“本周免费录音用完了”（按小时付、学期通、改做学习包、替全班录）；`balance_empty` 是增值窗口；`weekly_cap` 是每周上限（免费方案在替全班录的课里说“Halfold 每周最多录 15 小时”，不说付费方案）。窗口的句子是前端自己按 `billing` 写的，不显示服务器的 `message`。新建课堂（`POST /lectures`）、贴视频链接（`POST /lectures/:id/link`）和上传录音（`POST /lectures/:id/recording`，学生在那堂课的页面上时）都会弹。免费方案在免费时长用完时，前端在开麦克风、选文件之前就先弹窗口，不等服务器拒绝。
+- `GET /shared/:id` 登录时带 `Authorization`（这样登录的读者才算进替全班录的读者数）；回 401 也不会把学生登出。
+- 推广码、学期通、增值的 4xx 句子（第 19 节）在中文界面翻成中文（`src/i18n/zh.ts` 的 `SERVER` 和规则）。
+
+**和设计师不同的地方**：先付后用，所以没有银行卡月底结账（设计师的“Bank card”、“月底从尾号 ···· 的卡收取”、“Check the card”都去掉了），条款和常见问题改成先增值；推荐只送时间，不显示分成（`sharePct`、`earned` 永远是 0）；Logo 用我们自己的。

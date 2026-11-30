@@ -47,8 +47,9 @@ function rule(k: string): string | null {
 export const serverText = (s: string) => Object.prototype.hasOwnProperty.call(SERVER, s) ? trs(s) : s;
 
 /* A sentence with numbers or dates in it, written out in both languages where it is used (the Studio design's loc()).
-   zh is Traditional; Simplified is converted. Only for the interface's own words: nothing from the backend goes in. */
-export const loc = (en: string, zh: string) => LANG === "en" ? en : LANG === "zh-Hans" ? t2s(zh) : zh;
+   zh is Traditional; Simplified is converted, or hans when the mainland says it differently (增值 is 充值 there). Only for
+   the interface's own words: nothing from the backend goes in. */
+export const loc = (en: string, zh: string, hans?: string) => LANG === "en" ? en : LANG === "zh-Hans" ? (hans ?? t2s(zh)) : zh;
 
 /* The interface text of one text node or attribute, in the current language. */
 export const t = (s: string) => trs(s);

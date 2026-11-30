@@ -3,7 +3,7 @@
 // top navigation (.hd .nav: Home, Courses, Review, Settings) is used at every width, so the phone checks now guard that
 // layout instead: the navigation on screen and usable at 375 and 390 px with no sideways scrolling, New lecture reached from
 // Home (a.btn.hot), the recording reached through the bar at the top (a.pill-rec) while recording; and #/courses, the list
-// page with "＋ Add a course". Also: the "See plans" link in the recording retention notice; the share window saying the
+// page with "＋ Add a course". Also: the "See plans" link in the recording retention notice (to #/plan since the billing pages); the share window saying the
 // recording stays private; the shared page's own checks are elsewhere (real5.js:236 no recording;
 // server/test/links.test.ts: no link, error or source). Real-backend mode (fake API by request interception), built app
 // only, with a fake microphone (as tests/quick-record.js).
@@ -89,7 +89,7 @@ const DETAIL = audio => ({ audio, alerts: [], sections: [{ title: 'Part one', st
   const url = ORIGIN + '/audio/a.m4a';
   const notice = async page => { await page.goto(ORIGIN + '/#/lecture/l1'); await page.waitForSelector('.tabs'); return { n: await page.locator('#main .alert').count(), href: await page.locator('#main .alert a:text-is("See plans")').count() ? await page.locator('#main .alert a:text-is("See plans")').getAttribute('href') : null }; };
   await open({ audio: { url, expired: true }, usage: { minutesToday: 0, minutesLimit: 240, audioDays: 30 } }, async page => {
-    const r = await notice(page); check('expired recording on a plan with a limit: the notice has a See plans link to Settings', r.n === 1 && r.href === '#/settings', r);
+    const r = await notice(page); check('expired recording on a plan with a limit: the notice has a See plans link to the plan page', r.n === 1 && r.href === '#/plan', r);
   });
   await open({ audio: { url, expired: true } }, async page => {
     const r = await notice(page); check('expired recording without a reported plan limit: the notice has no See plans link', r.n === 1 && r.href === null, r);

@@ -22,7 +22,7 @@ export const Privacy = () => <DocPage title="Privacy" lead="What Halfold does wi
     "The sign-in email with your code is sent through an email delivery service, which gets your email address."])],
   ["Where the server is", "The Halfold server is at a cloud provider in Singapore. Your account, transcripts and notes are stored there, and your recording until its notes are written."],
   ["Video links", "When you paste a public video link, the Halfold server downloads that video to make the notes."],
-  ["How long it is kept", L(["A recording is kept for the number of days your plan allows. Settings shows the number, and some plans keep recordings for good.", "Notes stay until you delete them."])],
+  ["How long it is kept", L(["A recording is kept for the number of days your plan allows. The plan page (Settings, then See the plans) shows the number, and a paid plan keeps recordings for good while it is on.", "Notes stay until you delete them."])],
   ["Sharing", "A share link shows the notes, transcript, flashcards and quiz, not the recording. You can turn the link off at any time with Stop sharing."],
   ["Deleting your data", L(["Deleting a lecture deletes its recording and files.", "Deleting your whole account is not something you can do yourself yet. To have it done, write to the contact email below."])],
   ["Contact", [CONFIG.CONTACT_EMAIL ? <a key="c" href={"mailto:" + CONFIG.CONTACT_EMAIL} data-notr="">{CONFIG.CONTACT_EMAIL}</a> : <Todo key="c" s="[Contact email: to be decided]" />]],

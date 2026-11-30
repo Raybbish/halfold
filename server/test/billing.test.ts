@@ -410,13 +410,13 @@ const webhook = async (s: TestServer, type: string, object: unknown) => {
   return s.call("POST", "/stripe/webhook", { body: payload, headers: { "Content-Type": "application/json", "Stripe-Signature": signature } });
 };
 
-test("semester pass: POST /checkout term opens a Checkout for HK$398 until the semester's last day, and comes back to #/settings", async t => {
+test("semester pass: POST /checkout term opens a Checkout for HK$398 until the semester's last day, and comes back to #/plan", async t => {
   const s = withTerm(t), token = await s.signIn(), me = uid(s), last = s.config.plans.term.ends[0];
   const r = await buy(s, token);
   assert.equal(r.status, 200); assert.deepEqual(r.body, { url: "https://checkout.stripe.test/cs_test_1" });
   assert.deepEqual(s.payments.requests, [{
     productName: `Halfold semester pass, until ${shortDate(last, true)}`, currency: "hkd", amount: 39800,
-    successUrl: ORIGIN + "/#/settings", cancelUrl: ORIGIN + "/#/settings", userId: me, email: null,
+    successUrl: ORIGIN + "/#/plan", cancelUrl: ORIGIN + "/#/plan", userId: me, email: null,
     metadata: { user: me, kind: "term", until: last, amount: "39800" }
   }]);
   const row = s.store.checkout("cs_test_1")!;
@@ -674,7 +674,7 @@ test("top up: amount outside 20..2000 or not a whole number is 400; HK$118 opens
   assert.deepEqual(UrlReplySchema.parse(r.body), { url: "https://checkout.stripe.test/cs_test_1" });
   assert.deepEqual(s.payments.requests, [{
     productName: "Halfold balance, HK$118", currency: "hkd", amount: 11800,
-    successUrl: ORIGIN + "/#/settings", cancelUrl: ORIGIN + "/#/settings", userId: me, email: null,
+    successUrl: ORIGIN + "/#/plan", cancelUrl: ORIGIN + "/#/plan", userId: me, email: null,
     metadata: { user: me, kind: "topup", amount: "11800" }
   }]);
   const row = s.store.checkout("cs_test_1")!;

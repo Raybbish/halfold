@@ -4,23 +4,28 @@
 import { CONFIG } from "../config";
 import { S, session } from "../state/app";
 
-export type HttpError = Error & { status?: number };
+/* reason: why the server refused, when it says (402 "free_quota" or "balance_empty", 429 "weekly_cap": a lecture that
+   records with no recording time left; pages/Plan.tsx quotaModal picks its window by it). */
+export type HttpError = Error & { status?: number; reason?: string };
 
-/* anon = a public endpoint: no token is sent and a 401 is an ordinary error.
+/* anon = a public endpoint: no token is sent and a 401 is an ordinary error. "reader": a public endpoint that counts a
+   signed-in reader (GET /shared/:id: the readers of a course's shared notes make recording it free, API-CHANGES.md 19):
+   the token is sent when there is one, and a 401 is still an ordinary error (the server treats a bad token as none).
    Endpoints with nothing to return may answer 204 or an empty 200: both resolve to null. */
-export async function http(method: string, path: string, body?: unknown, anon?: boolean): Promise<any> {
+export async function http(method: string, path: string, body?: unknown, anon?: boolean | "reader"): Promise<any> {
   const isForm = body instanceof FormData;
   const headers: Record<string, string> = {};
-  if (S.token && !anon) headers.Authorization = "Bearer " + S.token;
+  if (S.token && anon !== true) headers.Authorization = "Bearer " + S.token;
   if (body && !isForm) headers["Content-Type"] = "application/json";
   const r = await fetch(CONFIG.API_BASE + path, { method, headers, body: isForm ? body : body ? JSON.stringify(body) : undefined });
-  return reply(r.status, r.statusText, r.status === 204 ? "" : await r.text(), anon);
+  return reply(r.status, r.statusText, r.status === 204 ? "" : await r.text(), !!anon);
 }
 
 /* What a reply means, for http() and upload() alike. */
 function reply(status: number, statusText: string, text: string, anon?: boolean) {
   if (status === 401 && !anon) { session.clear(); if (location.hash !== "#/signin") S.next = location.hash; location.hash = "#/signin"; throw Object.assign(new Error("Please sign in again."), { status: 401 }); }
-  if (status < 200 || status > 299) { let m = statusText; try { m = JSON.parse(text).message || m; } catch (e) {} throw Object.assign(new Error(m || "Request failed"), { status }); }
+  if (status < 200 || status > 299) { let m = statusText, reason = ""; try { const j = JSON.parse(text); m = j.message || m; reason = typeof j.reason === "string" ? j.reason : ""; } catch (e) {}
+    throw Object.assign(new Error(m || "Request failed"), { status }, reason ? { reason } : {}); }
   if (!text.trim()) return null;   // endpoints with nothing to return may answer 204 or an empty 200
   try { return JSON.parse(text); } catch (e) { throw new Error("The server sent a reply Halfold could not read."); }
 }
