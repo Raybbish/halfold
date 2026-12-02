@@ -14,6 +14,7 @@ import { holdWatch, isFiling, watchSlides } from "../../features/notes/watch";
 import { forgetOrphan } from "../../features/recording/orphan";
 import { forgetMarks } from "../../features/marks";
 import { openModal } from "../../ui/Overlay";
+import { css } from "../../ui/css";
 import { val } from "../../ui/form";
 
 const C = () => cur!, D = () => cur!.d!;
@@ -62,17 +63,16 @@ export function onLectureKey(e: KeyboardEvent) {
 }
 
 /* ---------- More menu: exports, add slides, edit title and course, delete ---------- */
-export function moreMenu() { const au = C().d && C().d!.audio; openModal(() => <><h3 data-notr="">{C().l.title}</h3>{au && au.keptUntil && !au.expired ? <p className="small muted" style={{ marginTop: 6 }}>{t("Recording kept until " + dayMon(au.keptUntil) + ".")}</p> : null}
-  <div className="menu"><button className="btn plain" data-act="x-pdf" onClick={() => doExport("pdf")}>{t("Print or save notes as PDF")}</button><button className="btn plain" data-act="x-md" onClick={() => doExport("md")}>{t("Download notes as Markdown")}</button><button className="btn plain" data-act="x-anki" onClick={() => doExport("anki")}>{t("Download flashcards for Anki")}</button><button className="btn plain" data-act="x-txt" onClick={() => doExport("txt")}>{t("Download transcript as text")}</button>{C().d && C().d!.audio && C().d!.audio!.url ? <a className="btn plain" data-act="x-audio" href={C().d!.audio!.url!} download="">{t("Download recording")}</a> : null}
-    {C().d && !C().d!.slides.length && !isFiling(C().l.id) ? <button className="btn plain" data-act="x-slides" onClick={() => { closeModal(); pickSlides(); }}>{t("Add slides")}</button> : null}<button className="btn plain" data-act="x-details" onClick={detailsModal}>{t("Edit title and course")}</button></div>
-  <div className="acts between"><button className="ts warn" data-act="x-delete" onClick={deleteModal}>{t("Delete lecture")}</button><button className="btn plain" onClick={closeModal}>{t("Close")}</button></div></>); }
+export function moreMenu() { const au = C().d && C().d!.audio; openModal(() => <><h3 data-notr="">{C().l.title}</h3>{au && au.keptUntil && !au.expired ? <p className="small muted" style={css("margin-top:6px")}>{t("Recording kept until " + dayMon(au.keptUntil) + ".")}</p> : null}
+  <div style={css("display:grid;gap:8px;margin-top:14px")}><button className="btn plain" onClick={() => doExport("pdf")}>{t("Print or save notes as PDF")}</button><button className="btn plain" onClick={() => doExport("md")}>{t("Download notes as Markdown")}</button><button className="btn plain" onClick={() => doExport("anki")}>{t("Download flashcards for Anki")}</button><button className="btn plain" onClick={() => doExport("txt")}>{t("Download transcript as text")}</button>{C().d && C().d!.audio && C().d!.audio!.url ? <a className="btn plain" href={C().d!.audio!.url!} download="">{t("Download recording")}</a> : null}
+    {C().d && !C().d!.slides.length && !isFiling(C().l.id) ? <button className="btn plain" onClick={() => { closeModal(); pickSlides(); }}>{t("Add slides")}</button> : null}<button className="btn plain" onClick={detailsModal}>{t("Edit title and course")}</button><button className="btn plain" style={css("color:var(--red)")} onClick={deleteModal}>{t("Delete lecture")}</button></div></>); }
 /* One dialog for the title and the course. Only what changed is sent. A new course drops the review packs of both courses
    from the store, so they load again with the lecture in its new place, and the exam dates of the lecture follow it. With
    one course there is no list to choose from. */
 export function detailsModal() { const l = C().l;
   openModal(() => <><h3>{t("Edit title and course")}</h3><form onSubmit={e => { e.preventDefault(); doDetails(e.currentTarget); }}><label className="field"><span>{t("Title")}</span><input name="t" defaultValue={l.title} required maxLength={120} data-notr="" /></label>
     {S.courses.length > 1 ? <label className="field"><span>{t("Course")}</span><select name="c" defaultValue={l.course} data-notr="">{S.courses.map(c => <option key={c.id} value={c.id}>{c.code + (c.name ? ", " + c.name : "")}</option>)}</select></label> : null}
-    <div className="acts"><button type="button" className="btn plain" onClick={closeModal}>{t("Cancel")}</button><button className="btn">{t("Save changes")}</button></div></form></>); }
+    <div style={css("display:flex;gap:10px;justify-content:flex-end")}><button type="button" className="btn plain" onClick={closeModal}>{t("Cancel")}</button><button className="btn primary">{t("Save changes")}</button></div></form></>); }
 function doDetails(f: HTMLFormElement) { const l = C().l, title = val(f, "t").trim(), sel = f.elements.namedItem("c"), courseId = sel ? val(f, "c") : l.course;
   if (!title) return;
   const p: { title?: string; course?: string } = {}; if (title !== l.title) p.title = title; if (courseId !== l.course) p.course = courseId;
@@ -104,11 +104,11 @@ function addSlides(f: File) {
   } finally { holdWatch(id, false); }
   /* Sent: the server now files the notes under the slides. That is checked in the background; the notes stay readable. */
   closeModal(); const l = lecture(id); if (l) l.status = "processing"; S.homeLoaded = false;
-  watchSlides(id); toast("Slides added. Halfold is putting your notes under them."); bump(); });
+  watchSlides(id); toast("Slides added. Hal is putting your notes under them."); bump(); });
 }
 
 export function deleteModal() { openModal(() => <><h3>{t("Delete this lecture?")}</h3><p className="muted">{t("The recording, notes, flashcards, quiz and any shared link will be removed. This cannot be undone.")}</p>
-  <div className="acts"><button className="btn plain" onClick={closeModal}>{t("Keep lecture")}</button><button className="btn danger" onClick={doDelete}>{t("Delete lecture")}</button></div></>); }
+  <div style={css("display:flex;gap:10px;justify-content:flex-end;margin-top:16px")}><button className="btn plain" onClick={closeModal}>{t("Keep lecture")}</button><button className="btn dark" onClick={doDelete}>{t("Delete lecture")}</button></div></>); }
 /* An interrupted recording on this device (the never-finished card offers Delete for it too) is forgotten with its lecture,
    as Discard it would. */
 function doDelete() { act(async () => { const id = C().l.id, c = C().c; await api.deleteLecture(id); forgetMarks(id); S.lectures = S.lectures.filter(x => x.id !== id); delete S.detail[id];
@@ -121,12 +121,12 @@ function doDelete() { act(async () => { const id = C().l.id, c = C().c; await ap
 const shareWhat = () => t("Anyone with the link can read the notes, transcript, flashcards and quiz" + (CONFIG.SHARE_AUDIO ? ", and play the recording" : ". The recording stays private") + ". They cannot see your other lectures.");
 export function share() { const l = C().l; if (l.shareUrl) return shareModal();
   openModal(() => <><h3>{t("Share with your class")}</h3><p className="muted">{t("This makes a link. Nothing is public until you make it.")}{isZh() ? "" : " "}{shareWhat()}</p>
-    <div className="acts"><button className="btn plain" onClick={closeModal}>{t("Cancel")}</button><button className="btn" data-act="mklink" onClick={makeShareLink}>{t("Make the link")}</button></div></>); }
+    <div style={css("display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap")}><button className="btn plain" onClick={closeModal}>{t("Cancel")}</button><button className="btn primary" data-act="mklink" onClick={makeShareLink}>{t("Make the link")}</button></div></>); }
 function makeShareLink() { act(async () => { const l = C().l; if (!l.shareUrl) { const r = await api.createShareLink(l.id); l.shareUrl = r.url; } shareModal(); }); }
 function shareModal() { const l = C().l;
   openModal(() => <><h3>{t("Share with your class")}</h3><p className="muted">{shareWhat()}</p>
-    <div className="copy"><input id="shareUrl" readOnly defaultValue={l.shareUrl || ""} aria-label={t("Share link")} data-notr="" /><button className="btn sm" onClick={copyLink}>{t("Copy link")}</button></div>
-    <div className="acts between"><span className="row" style={{ gap: 10 }}><a className="btn plain" href={l.shareUrl || ""}>{t("Preview shared page")}</a>{typeof navigator.share === "function" ? <button className="btn plain" onClick={nativeShare}>{t("Send to an app")}</button> : null}</span><button className="ts warn" onClick={stopSharing}>{t("Stop sharing")}</button></div></>); }
+    <div className="copy"><input id="shareUrl" readOnly defaultValue={l.shareUrl || ""} aria-label={t("Share link")} /><button className="btn primary sm" onClick={copyLink}>{t("Copy link")}</button></div>
+    <div style={css("display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap")}><span style={css("display:flex;gap:10px;flex-wrap:wrap")}><a className="btn plain" href={l.shareUrl || ""}>{t("Preview shared page")}</a>{typeof navigator.share === "function" ? <button className="btn plain" onClick={nativeShare}>{t("Send to an app")}</button> : null}</span><button className="btn plain" style={css("color:var(--red)")} onClick={stopSharing}>{t("Stop sharing")}</button></div></>); }
 function nativeShare() { const l = C().l; try { Promise.resolve(navigator.share({ title: l.title, text: (C().c ? C().c!.code + ": " : "") + l.title, url: l.shareUrl || "" })).catch(() => {}); } catch (e) {} }
 function copyLink() { const i = document.getElementById("shareUrl") as HTMLInputElement; i.select(); const fb = () => { try { document.execCommand("copy"); } catch (_) {} }; try { navigator.clipboard.writeText(i.value).catch(fb); } catch (e) { fb(); } toast("Link copied"); }
 /* The shared page this visit loaded is kept under the id in the link (#/s/:id). A backend gives the link an id of its
@@ -137,28 +137,29 @@ export function saveShared() { act(async () => { const l = await api.saveShared(
 /* ---------- editing notes ---------- */
 let editing: { si: number; pi?: number } | null = null;
 function pointModal(title: string, text: string, fn: (text: string) => void) { openModal(() => <><h3>{t(title)}</h3><form onSubmit={e => { e.preventDefault(); fn(val(e.currentTarget, "t")); }}><label className="field"><span>{t("Note")}</span><textarea name="t" rows={4} required maxLength={600} data-notr="" defaultValue={text}></textarea></label>
-  <div className="acts"><button type="button" className="btn plain" onClick={closeModal}>{t("Cancel")}</button><button className="btn">{t("Save note")}</button></div></form></>); }
+  <div style={css("display:flex;gap:10px;justify-content:flex-end")}><button type="button" className="btn plain" onClick={closeModal}>{t("Cancel")}</button><button className="btn primary">{t("Save note")}</button></div></form></>); }
 export function editPoint(si: number, pi: number) { editing = { si, pi }; pointModal("Edit note", D().sections[si].points[pi].text, saveEdit); }
 function saveEdit(text: string) { text = text.trim(); if (!text) return; const { si, pi } = editing as { si: number; pi: number }; act(async () => { await api.updatePoint(C().l.id, si, pi, { text }); D().sections[si].points[pi].text = text; closeModal(); toast("Note saved"); bump(); }); }
 export function addPoint(si: number) { editing = { si }; pointModal("Add a note", "", saveAdd); }
 function saveAdd(text: string) { text = text.trim(); if (!text) return; const { si } = editing!; act(async () => { const p = await api.addPoint(C().l.id, si, text); D().sections[si].points.push(p || { t: null, text, mine: true, off: false, slide: null }); closeModal(); toast("Note added"); bump(); }); }
-export function delPoint(si: number, pi: number) { editing = { si, pi }; openModal(() => <><h3>{t("Delete this note?")}</h3><p className="muted" data-notr="">{D().sections[si].points[pi].text}</p><div className="acts"><button className="btn plain" onClick={closeModal}>{t("Keep note")}</button><button className="btn danger" onClick={doDelPoint}>{t("Delete note")}</button></div></>); }
+export function delPoint(si: number, pi: number) { editing = { si, pi }; openModal(() => <><h3>{t("Delete this note?")}</h3><p className="muted" data-notr="">{D().sections[si].points[pi].text}</p><div style={css("display:flex;gap:10px;justify-content:flex-end;margin-top:16px")}><button className="btn plain" onClick={closeModal}>{t("Keep note")}</button><button className="btn dark" onClick={doDelPoint}>{t("Delete note")}</button></div></>); }
 function doDelPoint() { const { si, pi } = editing as { si: number; pi: number }; act(async () => { await api.deletePoint(C().l.id, si, pi); D().sections[si].points.splice(pi, 1); closeModal(); toast("Note deleted"); bump(); }); }
 /* ---------- flashcards written by the student (notes2) ----------
    Add a card, Edit this card and Delete this card on the Flashcards tab, and Make a flashcard under a note being edited,
-   which starts the card from that note and keeps its time: the back of the card then links to that moment. */
+   which starts the card from that note and keeps its time: the back of the card then links to that moment. Its dialogs are
+   the old note dialogs: Cancel, then the yellow Save on the right. */
 let cardFrom: { t: number | null } | null = null;
 const CardFields = ({ q, a }: { q: string; a: string }) => <><label className="field"><span>{t("Front (the question)")}</span><textarea name="q" rows={2} required maxLength={2000} data-notr="" defaultValue={q}></textarea></label>
   <label className="field"><span>{t("Back (the answer)")}</span><textarea name="a" rows={3} required maxLength={2000} data-notr="" defaultValue={a}></textarea></label></>;
 export function cardModal(si?: number, pi?: number) { commitActive(); const p = si != null && pi != null ? D().sections[si].points[pi] : null; cardFrom = p ? { t: p.t } : null;
   openModal(() => <><h3>{t("Add a card")}</h3><form onSubmit={e => { e.preventDefault(); doAddCard(e.currentTarget); }}><CardFields q="" a={p ? p.text : ""} />
-    <div className="acts"><button type="button" className="btn plain" onClick={closeModal}>{t("Cancel")}</button><button className="btn">{t("Save card")}</button></div></form></>); }
+    <div style={css("display:flex;gap:10px;justify-content:flex-end")}><button type="button" className="btn plain" onClick={closeModal}>{t("Cancel")}</button><button className="btn primary">{t("Save card")}</button></div></form></>); }
 function doAddCard(f: HTMLFormElement) { const q = val(f, "q").trim(), a = val(f, "a").trim(); if (!q || !a) return; const from = cardFrom, tt = from && from.t != null ? from.t : null;
   act(async () => { const body = tt != null && can("notes2") ? { q, a, t: tt } : { q, a }, c = await api.addCard(C().l.id, body); D().flashcards.push(c && c.q ? c : body); if (S.reviewCount != null) S.reviewCount++; closeModal();
     if (from) toast("Card added to this lecture's flashcards"); else { toast("Card added"); state.tab = "cards"; state.fc = D().flashcards.length - 1; state.flip = false; } bump(); }); }
 export function editCardModal() { const f = D().flashcards[state.fc]; if (!f) return;
   openModal(() => <><h3>{t("Edit this card")}</h3><form onSubmit={e => { e.preventDefault(); doEditCard(e.currentTarget); }}><CardFields q={f.q} a={f.a} />
-    <div className="acts"><button type="button" className="btn plain" onClick={closeModal}>{t("Cancel")}</button><button className="btn">{t("Save card")}</button></div></form></>); }
+    <div style={css("display:flex;gap:10px;justify-content:flex-end")}><button type="button" className="btn plain" onClick={closeModal}>{t("Cancel")}</button><button className="btn primary">{t("Save card")}</button></div></form></>); }
 function doEditCard(form: HTMLFormElement) { const q = val(form, "q").trim(), a = val(form, "a").trim(), i = state.fc, f = D().flashcards[i]; if (!q || !a || !f) return; if (q === f.q && a === f.a) { closeModal(); return; }
   act(async () => { const r = await api.updateCard(C().l.id, i, { q, a }); Object.assign(f, r && r.q ? r : {}, { q, a }); state.flip = false; closeModal(); toast("Card saved"); bump(); }); }
 /* The cards after it move up one place, and so do the ones marked as known (the server does the same with progress.known). */
@@ -168,5 +169,5 @@ export function delCard() { const i = state.fc, d = D(); if (!d.flashcards[i]) r
     if (!known && S.reviewCount) S.reviewCount--; state.fc = Math.max(0, Math.min(i, d.flashcards.length - 1)); state.flip = false; toast("Card deleted"); bump(); }); }
 
 export function feedbackModal() { openModal(() => <><h3>{t("What is wrong in these notes?")}</h3><form onSubmit={e => { e.preventDefault(); sendFeedback(val(e.currentTarget, "t")); }}><label className="field"><span>{t("Tell us what the lecturer actually said, or what is missing")}</span><textarea name="t" rows={4} required maxLength={1000} data-notr=""></textarea></label>
-  <div className="acts"><button type="button" className="btn plain" onClick={closeModal}>{t("Cancel")}</button><button className="btn">{t("Send")}</button></div></form></>); }
-function sendFeedback(text: string) { act(async () => { await api.sendFeedback(C().l.id, text.trim()); closeModal(); toast("Thank you. This helps Halfold write better notes."); }); }
+  <div style={css("display:flex;gap:10px;justify-content:flex-end")}><button type="button" className="btn plain" onClick={closeModal}>{t("Cancel")}</button><button className="btn primary">{t("Send")}</button></div></form></>); }
+function sendFeedback(text: string) { act(async () => { await api.sendFeedback(C().l.id, text.trim()); closeModal(); toast("Thank you. This helps Hal write better notes."); }); }

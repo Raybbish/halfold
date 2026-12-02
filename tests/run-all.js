@@ -5,7 +5,8 @@
 //      background-notes.js, stuck-lecture.js, quick-record.js, lecture-page.js, live-meta.js, help-privacy.js, kept.js, limits.js, billing.js, formulas.js, review-pack.js,
 //      retest.js, marks.js, ask.js, review.js, notes-edit.js and find.js
 //      (counts in EXPECT below)
-//   3. overflow5.js (no sideways scrolling at 10 widths, English, Traditional and Simplified Chinese) and printcheck.js (print view)
+//   3. overflow5.js (no sideways scrolling at 9 widths, English and Chinese) and printcheck.js (print view, the controls for
+//      editing notes included)
 //   4. shots5.js on the build (animations off): it only has to finish without console or page errors; the screenshots are kept
 //      for looking at and are no longer compared with reference/sidenote.html (the product was renamed Halfnote)
 // Output (screenshots, logs) goes to tests/output/.
@@ -26,9 +27,9 @@ EXPECT['slides-pack'] = 20; SCRIPTS.push('slides-pack');   // study packs made f
 // The retest of 2026-11-23 (retest.js), on a line of its own.
 EXPECT.retest = 18; SCRIPTS.push('retest');
 // billing.js (the plan page, paying, promo codes, #/r/CODE, #/pricing and #/terms: the billing pages of 2026-11-26).
-EXPECT.billing = 36; SCRIPTS.splice(SCRIPTS.indexOf('limits') + 1, 0, 'billing');
+EXPECT.billing = 40; SCRIPTS.splice(SCRIPTS.indexOf('limits') + 1, 0, 'billing');
 // notes-edit.js (editing notes in place with notes2) and find.js (Find in your notes): the designer's round of 2026-11-26.
-EXPECT['notes-edit'] = 45; EXPECT.find = 28; SCRIPTS.push('notes-edit', 'find');
+EXPECT['notes-edit'] = 46; EXPECT.find = 29; SCRIPTS.push('notes-edit', 'find');
 // profile.js (the profile and consents asked once after signing in, and in Settings), added on its own lines.
 EXPECT.profile = 18; SCRIPTS.splice(SCRIPTS.indexOf('signin') + 1, 0, 'profile');
 
@@ -68,13 +69,13 @@ function run(script, target, extraEnv = {}) {
     console.log(`> overflow5.js (${TARGET})`); const r = run('overflow5.js', TARGET);
     const pass = /no sideways scrolling at/.test(r.out) && /\nno page errors/.test(r.out) && r.code === 0;
     if (!pass) console.log(r.out);
-    line('overflow5.js: no sideways scrolling, 10 widths x 3 languages', pass, pass ? '' : 'see tests/output/' + TARGET + '/overflow5.log');
+    line('overflow5.js: no sideways scrolling, 9 widths x 3 languages', pass, pass ? '' : 'see tests/output/' + TARGET + '/overflow5.log');
   }
   if (want('printcheck')) {
     console.log(`> printcheck.js (${TARGET})`); const r = run('printcheck.js', TARGET);
     const m = /print view of the notes page -> (.*) \| main padding: (.*)/.exec(r.out);
     const pass = !!m && !/shown/.test(m[1]) && m[2].trim() === '0px' && r.code === 0;
-    line('printcheck.js: nav, player, tabs and buttons hidden in print', pass, m ? m[1] + ' | main padding ' + m[2].trim() : r.out.slice(0, 300));
+    line('printcheck.js: nav, player, tabs, buttons and the controls for editing notes hidden in print', pass, m ? m[1] + ' | main padding ' + m[2].trim() : r.out.slice(0, 300));
   }
 
   // The shots5.js walk at its own sizes (390 and 1280 px), then with the phone at 375 px as the acceptance asks. The

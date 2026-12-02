@@ -39,7 +39,7 @@ export async function route() {
   const hit = changed && a === "lecture" && pendingPoint && pendingPoint.lecture === b ? pendingPoint : null; setPendingPoint(null);
   const place = changed && a === "lecture" ? pendingPlace : null; setPendingPlace(null);   // a topic or a line of the transcript opened from Find
   const needHome = !PUBLIC.includes(a) && !S.homeLoaded, needLec = a === "lecture" && !(b in S.detail), needSh = a === "s" && !S.shared[b], needPack = a === "pack" && !S.pack[b], needRev = a === "review" && (changed || rv.fresh);
-  /* While loading: the app's frame with a skeleton, or an empty public frame with one. */
+  /* While loading: the app's shell with a skeleton, or Hal in the middle of an empty page. */
   if (needHome || needLec || needSh || needPack || needRev) { view.loader = S.homeLoaded && !PUBLIC.includes(a) ? "shell" : "center"; bump(); }
   try {
     /* reviewCount comes with it when the server counts the cards; a count made by the Review page stays when it does not. */
@@ -63,10 +63,5 @@ export async function route() {
   if (a === "find" && changed && seq === routeSeq) startFind(b);
   if (a === "home" && !S.error && needsWelcome() && seq === routeSeq) { location.hash = "#/welcome"; return; }   // first visit to the home page: ask who they are, once
   if (seq === routeSeq) { view.loader = null; bump();
-    /* After moving to another page, the focus goes to the page itself (#main), for screen readers and the keyboard; not on
-       the first page drawn after opening Halfold. */
-    if (changed && drawn) { const m = document.getElementById("main"); if (m) m.focus({ preventScroll: true }); }
-    if (a === "find" && changed) { const i = document.getElementById("findq") as HTMLInputElement | null; if (i && !("ontouchstart" in window)) { i.focus(); i.select(); } }   // straight to typing, except on a touch screen (the keyboard would cover the page)
-    drawn = true; }
+    if (a === "find" && changed) { const i = document.getElementById("findq") as HTMLInputElement | null; if (i && !("ontouchstart" in window)) { i.focus(); i.select(); } } }   // straight to typing, except on a touch screen (the keyboard would cover the page)
 }
-let drawn = false;

@@ -21,24 +21,22 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     await page.goto(ORIGIN + '/#/signin');
     await page.fill('input[name=code]', 'demo');
     await page.click('form.auth button');
-    await page.waitForSelector('#main h1');
-    const skip = page.locator('[data-act=skip-profile]');   // the profile asked once after signing in
+    await page.waitForSelector('.shell');
+    const skip = page.locator('#overlay button', { hasText: /skip|later|not now/i });   // the profile asked once after signing in
     if (await skip.count()) await skip.first().click();
-    await page.waitForSelector('.nav a[href="#/review"]');
   };
   // Opens the sample lecture on one of its tabs, scrolled so the tab row is at the top of the screen.
   const tab = async (page, name) => {
-    await page.goto(ORIGIN + '/#/lecture/econ-w9'); await page.waitForSelector('.readerhead h1');
+    await page.goto(ORIGIN + '/#/lecture/econ-w9'); await page.waitForSelector('.page-h h1');
     await page.locator('.tabs [role=tab]', { hasText: new RegExp('^' + name) }).click();
     await page.evaluate(() => { const r = document.querySelector('.tabs').getBoundingClientRect(); window.scrollBy(0, r.top - 12); });
   };
-  const shot = async (page, name, opts = {}) => { await page.mouse.move(1, 1); await wait(400);   // no hover left from the last click
-    await page.screenshot({ path: path.join(OUT, name), ...opts }); console.log('wrote', name); };
+  const shot = async (page, name, opts = {}) => { await wait(400); await page.screenshot({ path: path.join(OUT, name), ...opts }); console.log('wrote', name); };
 
   // Desktop: the landing page and a lecture's notes under its slides.
   let { ctx, page } = await open({ width: 1280, height: 800 });
   await page.goto(ORIGIN + '/#/'); await page.waitForSelector('.hero');
-  await wait(400); await page.screenshot({ path: path.join(OUT, 'landing.jpg'), type: 'jpeg', quality: 82, clip: { x: 0, y: 0, width: 1280, height: await page.evaluate(() => Math.ceil(document.querySelector('.hero').getBoundingClientRect().bottom)) } }); console.log('wrote landing.jpg');   // the top bar and the hero; a JPEG, the drawing's halftone makes a PNG of it 1.8 MB
+  await wait(400); await page.locator('.dots').screenshot({ path: path.join(OUT, 'landing.png') }); console.log('wrote landing.png');   // the hero only
   await signIn(page);
   await tab(page, 'Slides');
   await shot(page, 'lecture.png');
@@ -47,7 +45,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   // Phone: home, the notes under the slides, flashcards.
   ({ ctx, page } = await open({ width: 390, height: 844 }));
   await signIn(page);
-  await page.goto(ORIGIN + '/#/home'); await page.waitForSelector('#lecList');
+  await page.goto(ORIGIN + '/#/home'); await page.waitForSelector('.shell');
   await shot(page, 'phone-home.png');
   await tab(page, 'Slides');
   await shot(page, 'phone-slides.png');

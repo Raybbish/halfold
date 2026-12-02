@@ -33,7 +33,7 @@ export async function act(fn: () => Promise<unknown> | unknown) { try { await fn
    Either one keeps it for 6 seconds. action: a button after the text (the Undo of a deleted note), which runs onAction
    and takes the notice away; ms: how long it stays. Returns the notice, so it can be taken away sooner. */
 export function toast(msg: string, opt: { error?: boolean; href?: string; action?: string; onAction?: () => void; ms?: number } = {}) {
-  const el = document.createElement(opt.href ? "a" : "div"); el.className = "toast" + (opt.error ? " bad" : "") + (opt.action ? " act" : ""); el.setAttribute("role", "status");
+  const el = document.createElement(opt.href ? "a" : "div"); el.className = "toast" + (opt.error ? " bad" : ""); el.setAttribute("role", "status");
   if (opt.href) { (el as HTMLAnchorElement).href = opt.href; el.addEventListener("click", () => el.remove()); }
   el.textContent = trs(msg) + (opt.href ? "  " + trs("Open") : "");
   if (opt.action) { const sp = document.createElement("span"); sp.textContent = el.textContent; el.textContent = ""; const b = document.createElement("button"); b.type = "button"; b.textContent = trs(opt.action);

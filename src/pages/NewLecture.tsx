@@ -1,8 +1,6 @@
 /* ---------- new lecture ----------
    Record with the microphone, record a browser tab (online class), upload a file, paste a video link, or make a study
-   pack from the slide deck alone (Slides only: no recording, and it does not use the recording time). Laid out as in the
-   Studio design of 2026-11-25 (newPage() in its 60-new-rec.js): a row of buttons for the five ways, the form, and a card
-   that says what the way chosen does.
+   pack from the slide deck alone (Slides only: no recording, and it does not use the recording time).
    What has been typed or chosen is kept in nf, as before, so it is still there after a redraw or an error. */
 import type { ReactNode } from "react";
 import type { Lecture, Source } from "../types";
@@ -18,15 +16,17 @@ import { live, beginRecording } from "../features/recording/recorder";
 import { finalize } from "../features/recording/finish";
 import { CAN_TAB } from "../features/recording/tabAudio";
 import { startUpload, uploading } from "../features/upload/upload";
+import { Hal } from "../ui/icons";
 import { Shell, addCourseModal } from "../ui/Shell";
 import { openModal } from "../ui/Overlay";
+import { css } from "../ui/css";
+import { lecturesLine } from "../ui/limit";
 import { isQuota, quotaBlocked } from "../features/billing";
-import { UsageNote } from "./Home";
-import { quotaModal } from "./Plan";
+import { UsageLine, quotaModal } from "./Plan";
 
 type FileKey = "file" | "slides";
 function FileBox({ k, id, accept, empty }: { k: FileKey; id: string; accept: string; empty: ReactNode }) { const f = nf[k];
-  return <><input type="file" id={id} accept={accept} hidden onChange={e => pickFile(k, e.currentTarget)} />{f ? <div className="filechip"><span data-notr=""><b>{f.name}</b>{" "}<span className="muted num">{mb(f.size)}</span></span><button type="button" className="ts" onClick={() => { nf[k] = null; bump(); }}>{t("Remove")}</button></div> : <div className="drop" onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); dropFile(k, e.nativeEvent); }}>{empty}</div>}</>; }
+  return <><input type="file" id={id} accept={accept} hidden onChange={e => pickFile(k, e.currentTarget)} />{f ? <div className="filechip"><span><b>{f.name}</b>{" "}<span className="muted num">{mb(f.size)}</span></span><button type="button" className="ts" onClick={() => { nf[k] = null; bump(); }}>{t("Remove")}</button></div> : <div className="drop" onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); dropFile(k, e.nativeEvent); }}>{empty}</div>}</>; }
 function pickFile(key: FileKey, input: HTMLInputElement) { setFile(key, input.files![0]); }
 function dropFile(key: FileKey, e: DragEvent) { setFile(key, e.dataTransfer!.files[0]); }
 function setFile(key: FileKey, f: File | undefined) { if (!f) return; if (f.size > CONFIG.MAX_UPLOAD_MB * 1048576) { toast("That file is larger than " + CONFIG.MAX_UPLOAD_MB + " MB."); return; }
@@ -40,9 +40,9 @@ const mode = (m: Source) => () => { nf.mode = m; nf.err = ""; bump(); };
    list, only a line saying so and the button. */
 function CourseField() {
   const add = <button type="button" className="ts" onClick={addCourseModal}>{t("Add a course")}</button>;
-  if (!S.courses.length) return <div className="field"><span>{t("Course")}</span><div className="nocourse sub">{t("You have no courses yet. Every lecture belongs to a course, so add one first.")}{" "}{add}</div></div>;
+  if (!S.courses.length) return <div className="field"><span>{t("Course")}</span><div className="nocourse">{t("You have no courses yet. Every lecture belongs to a course, so add one first.")}{" "}{add}</div></div>;
   return <div className="field"><span className="field-h"><label htmlFor="fCourse">{t("Course")}</label>{add}</span>
-    <select id="fCourse" data-notr="" defaultValue={nf.courseId || undefined} onChange={e => { nf.courseId = e.currentTarget.value; }}>{S.courses.map(c => <option key={c.id} value={c.id}>{c.code + (c.name ? ", " + c.name : "")}</option>)}</select></div>;
+    <select id="fCourse" defaultValue={nf.courseId || undefined} onChange={e => { nf.courseId = e.currentTarget.value; }}>{S.courses.map(c => <option key={c.id} value={c.id}>{c.code + (c.name ? ", " + c.name : "")}</option>)}</select></div>;
 }
 
 /* The course used last (kept on this device), else the first one. */
@@ -68,39 +68,34 @@ export async function quickRecord(): Promise<void> {
   submitNew();
 }
 
-/* The ways in (the Studio design's MODES): a short name for its button and a line that says when to use it. Recording a
-   tab is offered only where the browser can do it. */
-const MODES: [Source, string, string][] = [["record", "Record in the room", "Open the microphone before class starts. After class, check the notes against the timestamps."],
-  ["tab", "Record an online class", "Share the browser tab that is playing the class, with tab audio turned on. Only the sound is recorded. Desktop Chrome or Edge."],
-  ["upload", "Upload a recording", "Start from an audio or video file you already have."],
-  ["link", "Video link", "For classes with a replay that anyone with the link can open."],
-  ["slides", "Slides only", "The lecturer's PDF is enough to start: explanations, key points, flashcards and a quiz. Add a recording to it later."]];
-
 export function NewLecture() {
   const m = nf.mode; if (!nf.courseId || !course(nf.courseId)) nf.courseId = firstCourse(); if (!nf.lang) nf.lang = S.settings.classLanguage || "en";
-  const modes = MODES.filter(x => x[0] !== "tab" || CAN_TAB), cur = modes.find(x => x[0] === m) || modes[0], recMode = m === "record" || m === "tab";
-  const pick = (id: string, label: string) => <button type="button" className="ts" onClick={() => document.getElementById(id)!.click()}>{t(label)}</button>;
+  const u = S.usage;
   return <Shell active="new">
-    <span className="meta" data-notr="">New lecture</span><h1>{t("How will you take this class?")}</h1>
-    {live.active ? <div className="alert"><span className="tag amber">{t("Recording")}</span><span>{t("A recording is already running. End it before starting another.")}</span><span className="acts"><a className="ts" href="#/live">{t("Return")}</a></span></div> : null}
-    <div className="modes" role="radiogroup" aria-label={t("How to add the lecture")}>{modes.map(([k, n]) => <button key={k} type="button" role="radio" aria-checked={m === k} data-act={"mode-" + k} className={"mode" + (m === k ? " on" : "")} onClick={mode(k)}>{t(n)}</button>)}</div>
-    <div className="twocol">
-      <form className="form lined" onSubmit={e => { e.preventDefault(); submitNew(); }}>
-        <CourseField />
-        <label className="field"><span>{t("Lecture title (optional)")}</span><input placeholder={t("Week 10 · Market structure")} maxLength={120} defaultValue={nf.title} onChange={e => { nf.title = e.currentTarget.value; }} /></label>
-        {m === "upload" ? <div className="field"><span>{t("Audio or video file")}</span><FileBox k="file" id="fRec" accept="audio/*,video/*" empty={<>{t("Drop an audio or video file here, or")} {pick("fRec", "choose a file")}<div className="small">{t("MP3, M4A, WAV, MP4. Up to " + CONFIG.MAX_UPLOAD_MB + " MB.")}</div></>} /></div> : null}
-        {m === "link" ? <label className="field"><span>{t("Video link")}</span><input type="url" placeholder="https://" defaultValue={nf.link} onChange={e => { nf.link = e.currentTarget.value; }} /></label> : null}
-        {m === "slides" ? null : <label className="field"><span>{t("Language spoken in class")}</span><select name="lang" defaultValue={nf.lang} onChange={e => { nf.lang = e.currentTarget.value; }}>{LANGS.map(([v, n]) => <option key={v} value={v}>{t(n)}</option>)}</select></label>}
-        <div className="field"><span>{t(m === "slides" ? "Slide deck (PDF)" : "Slides for this class (optional)")}</span><FileBox k="slides" id="fSl" accept="application/pdf,.pdf" empty={m === "slides" ? <>{t("Drop the lecturer's slide deck here as a PDF, or")} {pick("fSl", "choose a PDF")}</> : <>{t("Add the slide deck as a PDF and each note is filed under its slide.")} {pick("fSl", "Choose a PDF")}</>} /></div>
-        {nf.err ? <p className="err" role="alert">{t(nf.err)}</p> : null}
-        <button className="btn wide" data-act="submit-new" disabled={nf.busy || (recMode && live.active)}>{t(recMode ? "Start recording" : m === "link" ? "Save lecture" : m === "slides" ? "Make the study pack" : "Make notes")}</button>
-      </form>
-      <aside className="stack"><div className="sheet"><h3>{t(cur[1])}</h3><p>{t(cur[2])}</p>
-        {m === "slides" ? <p className="sub">{t("No recording is needed, and this does not use your recording time.")}</p> : null}
-        {m === "record" ? <p className="sub">{t("Your browser will ask to use the microphone. On a laptop, recording continues while you use other tabs. On a phone, keep this page open and the screen on.")}</p> : null}
-        {m === "tab" ? <p className="sub">{t("Your browser will ask what to share. Choose the tab that is playing the class and turn on the option to share tab audio.")}</p> : null}
-        {(S.billing || S.usage) && m !== "slides" ? <p><UsageNote /></p> : null}</div></aside>
+    <div className="crumb"><a href="#/home">{t("Home")}</a>{t(" / New lecture")}</div>
+    <div className="page-h"><h1>{t("New lecture")}</h1>{S.billing ? (m === "slides" ? null : <UsageLine />) : u ? <span className="small muted num">{t(u.minutesToday + " of " + u.minutesLimit + " recording minutes used today")}{lecturesLine(u) ? <><br />{t(lecturesLine(u)!)}</> : null}</span> : null}</div>
+    {live.active ? <div className="alert"><span className="tag amber">{t("Recording")}</span><span>{t("A recording is already running. End it before starting another.")}</span><a className="ts" href="#/live">{t("Return")}</a></div> : null}
+    <div className="choice" role="radiogroup" aria-label={t("How to add the lecture")}>
+      <button role="radio" aria-checked={m === "record"} className={m === "record" ? "on" : ""} onClick={mode("record")}><b><span className="w">{t("Record now")}</span><span className="n">{t("Record")}</span></b><span className="small muted d">{t("Use this device's microphone during class.")}</span></button>
+      <button role="radio" aria-checked={m === "upload"} className={m === "upload" ? "on" : ""} onClick={mode("upload")}><b><span className="w">{t("Upload a recording")}</span><span className="n">{t("Upload")}</span></b><span className="small muted d">{t("Audio or video file you already have.")}</span></button>
+      <button role="radio" aria-checked={m === "link"} className={m === "link" ? "on" : ""} onClick={mode("link")}><b><span className="w">{t("Paste a lecture video link")}</span><span className="n">{t("Video link")}</span></b><span className="small muted d">{t("For classes with an online replay.")}</span></button>
+      {CAN_TAB ? <button role="radio" aria-checked={m === "tab"} className={m === "tab" ? "on" : ""} onClick={mode("tab")}><b><span className="w">{t("Record an online class")}</span><span className="n">{t("Online class")}</span></b><span className="small muted d">{t("Capture the sound of a browser tab, such as Zoom in the browser. Desktop Chrome or Edge.")}</span></button> : null}
+      <button role="radio" aria-checked={m === "slides"} data-act="mode-slides" className={m === "slides" ? "on" : ""} onClick={mode("slides")}><b><span className="w">{t("Slides only, no recording")}</span><span className="n">{t("Slides only")}</span></b><span className="small muted d">{t("A study pack from the slide deck: explanations, key points, flashcards and a quiz.")}</span></button>
     </div>
+    <form className="card" style={css("padding:22px;max-width:640px")} onSubmit={e => { e.preventDefault(); submitNew(); }}>
+      <CourseField />
+      <label className="field"><span>{t("Title (optional)")}</span><input placeholder={t("Week 10, supply and demand")} maxLength={120} defaultValue={nf.title} onChange={e => { nf.title = e.currentTarget.value; }} /></label>
+      {m === "upload" ? <div className="field"><span>{t("Recording")}</span><FileBox k="file" id="fRec" accept="audio/*,video/*" empty={<>{t("Drop an audio or video file here, or ")}<button type="button" className="ts" style={css("font-size:inherit")} onClick={() => document.getElementById("fRec")!.click()}>{t("choose a file")}</button><div className="small">{t("MP3, M4A, WAV, MP4. Up to " + CONFIG.MAX_UPLOAD_MB + " MB.")}</div></>} /></div> : null}
+      {m === "link" ? <label className="field"><span>{t("Video link")}</span><input type="url" placeholder={t("https://")} defaultValue={nf.link} onChange={e => { nf.link = e.currentTarget.value; }} /></label> : null}
+      {m === "slides" ? <div className="field"><span>{t("Slide deck")}</span><FileBox k="slides" id="fSl" accept="application/pdf,.pdf" empty={<>{t("Drop the lecturer's slide deck here as a PDF, or ")}<button type="button" className="ts" style={css("font-size:inherit")} onClick={() => document.getElementById("fSl")!.click()}>{t("choose a PDF")}</button></>} /></div>
+        : <div className="field"><span>{t("Slides (optional)")}</span><FileBox k="slides" id="fSl" accept="application/pdf,.pdf" empty={<>{t("Add the slide deck as a PDF and the notes will stick to each slide. ")}<button type="button" className="ts" style={css("font-size:inherit")} onClick={() => document.getElementById("fSl")!.click()}>{t("Choose a PDF")}</button></>} /></div>}
+      {m === "slides" ? null : <label className="field"><span>{t("Language spoken in class")}</span><select name="lang" defaultValue={nf.lang} onChange={e => { nf.lang = e.currentTarget.value; }}>{LANGS.map(([v, n]) => <option key={v} value={v}>{t(n)}</option>)}</select></label>}
+      {nf.err ? <p className="err" role="alert">{t(nf.err)}</p> : null}
+      <button className="btn blue" disabled={nf.busy || ((m === "record" || m === "tab") && live.active)}>{t(m === "record" || m === "tab" ? "Start recording" : m === "slides" ? "Make the study pack" : "Make notes")}</button>
+      {m === "slides" ? <p className="small muted" style={css("margin-top:14px")}>{t("No recording is needed, and this does not use your recording time. You can add a recording of the class to it later.")}</p> : null}
+      {m === "record" ? <p className="small muted" style={css("margin-top:14px")}>{t("Your browser will ask to use the microphone. On a laptop, recording continues while you use other tabs. On an iPhone, keep this page open and the screen on.")}</p> : null}
+      {m === "tab" ? <p className="small muted" style={css("margin-top:14px")}>{t("Your browser will ask what to share. Choose the tab that is playing the class and turn on the option to share tab audio. Only the sound is recorded.")}</p> : null}
+    </form>
   </Shell>;
 }
 
@@ -159,6 +154,6 @@ function submitNew() {
 }
 
 /* Shown once, before the first recording on this device. */
-function recTipModal() { openModal(() => <><h3>{t("Before you record")}</h3>
-  <ul style={{ margin: "14px 0", display: "grid", gap: 6 }}><li>{t("Check that recording is allowed in this class. Ask the lecturer if you are not sure.")}</li><li>{t("Sit where you can hear the lecturer clearly.")}</li><li>{t("On a phone, keep this page open and the screen on.")}</li></ul>
-  <div className="acts"><button className="btn plain" onClick={closeModal}>{t("Not now")}</button><button className="btn" onClick={() => { store.set("recTip", "1"); closeModal(); submitNew(); }}>{t("Start recording")}</button></div></>); }
+function recTipModal() { openModal(() => <><div style={css("display:flex;gap:12px;align-items:center")}><Hal size={44} mood="smile" /><h3 style={css("margin:0")}>{t("Before you record")}</h3></div>
+  <ul style={css("padding-left:20px;margin:14px 0")}><li>{t("Check that recording is allowed in this class. Ask the lecturer if you are not sure.")}</li><li>{t("Sit where you can hear the lecturer clearly.")}</li><li>{t("On a phone, keep this page open and the screen on.")}</li></ul>
+  <div style={css("display:flex;gap:10px;justify-content:flex-end")}><button className="btn plain" onClick={closeModal}>{t("Not now")}</button><button className="btn primary" onClick={() => { store.set("recTip", "1"); closeModal(); submitNew(); }}>{t("Start recording")}</button></div></>); }

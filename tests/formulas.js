@@ -1,7 +1,6 @@
 // Formulas (test of halfold.app, 2026-11-18): the notes model writes them in plain text (Σ_{k=0}^{N-1} X(k) e^{-i 2π k/N},
-// x^2), and the notes (article.note: p.say, 中文解釋 p.zh), flashcards (.flash) and quiz (.opt, .notice.why) show them
-// with real superscripts and subscripts (src/ui/Fx.tsx). Nothing else in the text is read as markup. Real-backend mode
-// (fake API by request interception), built app only.
+// x^2), and the notes, 中文解釋, flashcards and quiz show them with real superscripts and subscripts (src/ui/Fx.tsx). Nothing
+// else in the text is read as markup. Real-backend mode (fake API by request interception), built app only.
 const { chromium, ORIGIN, serve, setConfig } = require('./harness');
 const results = [];
 const check = (name, ok, detail) => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok || detail === undefined ? '' : '  -> ' + JSON.stringify(detail)}`); };
@@ -30,34 +29,31 @@ const DETAIL = { alerts: [], slides: [], transcript: [{ t: 0, text: 'line 0' }],
     return j({ message: 'Not found' }, 404);
   });
   const page = await ctx.newPage(); page.on('pageerror', e => errs.push(e.message));
-  await page.goto(ORIGIN + '/#/signin'); await page.fill('input[name=code]', 'abc'); await page.click('form.auth button'); await page.waitForSelector('.nav a[href="#/review"]');
-  await page.goto(ORIGIN + '/#/lecture/l1'); await page.waitForSelector('article.note');
+  await page.goto(ORIGIN + '/#/signin'); await page.fill('input[name=code]', 'abc'); await page.click('form.auth button'); await page.waitForSelector('.shell');
+  await page.goto(ORIGIN + '/#/lecture/l1'); await page.waitForSelector('.pt');
   const marks = sel => page.evaluate(s => { const e = document.querySelector(s); return e && { sup: [...e.querySelectorAll('sup')].map(x => x.textContent), sub: [...e.querySelectorAll('sub')].map(x => x.textContent), b: e.querySelectorAll('b').length, text: e.textContent }; }, sel);
 
-  const first = await marks('article.note p.say');   // the first point
+  const first = await marks('.pt .body');   // the first point
   check('a note shows Σ_{k=0}^{N-1} ... e^{...} and x^2 with superscripts and subscripts, no braces left', first && JSON.stringify(first.sup) === '["N-1","-i 2π k/N","2"]' && JSON.stringify(first.sub) === '["k=0"]'
     && !/[{}^]/.test(first.text) && first.text.includes('The DFT is Σk=0N-1 X(k) e-i 2π k/N, and x2 grows.'), first);
-  const second = await page.evaluate(() => { const e = document.querySelectorAll('article.note p.say')[1]; return { html: e.innerHTML, text: e.textContent, b: e.querySelectorAll('b').length, subs: e.querySelectorAll('sub,sup').length }; });
+  const second = await page.evaluate(() => { const e = document.querySelectorAll('.pt .body')[1]; return { html: e.innerHTML, text: e.textContent, b: e.querySelectorAll('b').length, subs: e.querySelectorAll('sub,sup').length }; });
   check('the rest of the text stays text: <b> is shown as typed, snake_case and "3 ^ 4" are left alone', second.b === 0 && second.subs === 0 && second.text.includes('<b>not bold</b> and a snake_case_name and 3 ^ 4 stay as written.'), second);
 
   await page.locator('.tools input[name=zh]').check(); await page.waitForTimeout(200);
-  const zh = await marks('article.note p.zh');
+  const zh = await marks('.pt .zh');
   check('中文解釋 shows the formula the same way', zh && JSON.stringify(zh.sup) === '["-i 2π k/N"]', zh);
 
-  /* A card shows one side at a time: the question, then a click turns it over to the answer. */
-  await page.click('.tabs button:has-text("Flashcards")'); await page.waitForSelector('.flash[data-act=flip]');
-  const card = { q: await marks('.flash[data-act=flip] strong') };
-  await page.click('.flash[data-act=flip]'); await page.waitForFunction(() => document.querySelector('.flash[data-act=flip] .meta').textContent === 'Answer');
-  card.a = await marks('.flash[data-act=flip] strong');
+  await page.click('.tabs button:has-text("Flashcards")'); await page.waitForSelector('.flip');
+  const card = { q: await marks('.flip .f:not(.b)'), a: await marks('.flip .f.b') };
   check('a flashcard shows mc^2 and c^{2} as superscripts', JSON.stringify(card.q.sup) === '["2"]' && JSON.stringify(card.a.sup) === '["2"]' && card.q.text === 'What is E = mc2?', card);
 
-  await page.click('.tabs button:has-text("Quiz")'); await page.waitForSelector('#main .opt');
-  const q = await marks('#main .narrow.lined h2'), opt = await marks('#main .opt');
-  await page.click('#main .opt'); await page.waitForSelector('.notice.why');
-  const why = await marks('.notice.why');
+  await page.click('.tabs button:has-text("Quiz")'); await page.waitForSelector('.qz .opt');
+  const q = await marks('.qz h3'), opt = await marks('.qz .opt');
+  await page.click('.qz .opt'); await page.waitForSelector('.why');
+  const why = await marks('.why');
   check('the quiz question, its options and the explanation show them too', JSON.stringify(q.sub) === '["1"]' && JSON.stringify(opt.sup) === '["2"]' && why.sup.includes('3'), { q, opt, why });
 
-  const css = await page.evaluate(() => { const s = document.querySelector('#main .opt sup'); return s && getComputedStyle(s).lineHeight; });
+  const css = await page.evaluate(() => { const s = document.querySelector('.qz .opt sup'); return s && getComputedStyle(s).lineHeight; });
   check('superscripts do not push the lines apart (line-height 0)', css === '0px', css);
   check('no page errors', errs.length === 0, errs);
   await browser.close();

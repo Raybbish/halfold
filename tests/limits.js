@@ -9,7 +9,8 @@
 //   - a refused video link deletes the lecture just made and opens the same window.
 //   - review packs are not limited; a server without billing gets the plain window of ui/limit.tsx with its own sentence.
 // In Chinese the windows are written out (the server's sentences are not shown). Real-backend mode (fake API by request
-// interception), built app only.
+// interception), built app only. The pages around the windows are the look from before the Studio design (sidebar, the
+// "Class starting?" card on Home, the New lecture form), with the plan line of the designer's 2026-11-23 pages.
 const { chromium, ORIGIN, serve, setConfig } = require('./harness');
 const results = [];
 const check = (name, ok, detail) => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok || detail === undefined ? '' : '  -> ' + JSON.stringify(detail)}`); };
@@ -47,11 +48,11 @@ const BILL = (o = {}) => ({ plan: 'free', currency: 'HK$',
       return j({ message: 'Not found' }, 404);
     });
     const page = await ctx.newPage(); page.on('pageerror', e => errs.push(e.message));
-    await page.goto(ORIGIN + '/#/signin'); await page.fill('input[name=code]', 'abc'); await page.click('form.auth button'); await page.waitForSelector('.nav a[href="#/review"]');
+    await page.goto(ORIGIN + '/#/signin'); await page.fill('input[name=code]', 'abc'); await page.click('form.auth button'); await page.waitForSelector('.shell');
     try { await fn(page, be); } finally { await ctx.close(); }
   }
   const win = async page => { await page.waitForSelector('#overlay h3', { timeout: 5000 }).catch(() => {}); return (await page.locator('#overlay').innerText().catch(() => '')).replace(/\s+/g, ' ').trim(); };
-  const link = async page => { await page.goto(ORIGIN + '/#/new'); await page.waitForSelector('.modes'); await page.click('.modes button.mode[data-act=mode-link]'); await page.fill('input[type=url]', 'https://example.com/lecture.mp4'); await page.click('form.form [data-act=submit-new]'); };
+  const link = async page => { await page.goto(ORIGIN + '/#/new'); await page.waitForSelector('.choice'); await page.click('.choice button:nth-child(3)'); await page.fill('input[type=url]', 'https://example.com/lecture.mp4'); await page.click('form.card button.btn.blue'); };
 
   // The server refuses (402 free_quota) while GET /home still showed time left.
   await open(async (page, be) => {
@@ -60,53 +61,53 @@ const BILL = (o = {}) => ({ plan: 'free', currency: 'HK$',
     check('402 free_quota: the window says the free time is used up, the day it is back, and the ways on', w.includes("This week's free recording is used up") && w.includes('It is back on 7 Dec.')
       && w.includes('Keep recording and pay for what you use') && w.includes('Semester pass, HK$398') && w.includes('Every class until 23 Dec.') && w.includes('Make a study pack from the slides instead')
       && w.includes('Recording for your class? That course can be free') && !w.includes(FREE.message) && be.posts.length === 1, w);
-    check('no red notice under the form, and the button works again', (await page.locator('form.form .err').count()) === 0 && !(await page.locator('form.form [data-act=submit-new]').isDisabled()));
+    check('no red notice under the form, and the button works again', (await page.locator('form.card .err').count()) === 0 && !(await page.locator('form.card button.btn.blue').isDisabled()));
     await page.click('#overlay [data-act=q-slides]'); await page.waitForTimeout(200);
-    check('the study pack option closes the window and chooses Slides only on New lecture', (await page.locator('#overlay h3').count()) === 0 && (await page.locator('.modes button.mode.on').getAttribute('data-act')) === 'mode-slides');
+    check('the study pack option closes the window and chooses Slides only on New lecture', (await page.locator('#overlay h3').count()) === 0 && (await page.locator('.choice button.on').getAttribute('data-act')) === 'mode-slides');
     await link(page); await win(page);
-    await page.click('#overlay a:text-is("Recording for your class? That course can be free")'); await page.waitForSelector('#main h1:text-is("Plan and recording time")');
+    await page.click('#overlay a:text-is("Recording for your class? That course can be free")'); await page.waitForSelector('.main h1:text-is("Plan and recording time")');
     check('the class link opens the plan page', page.url().endsWith('#/plan') && (await page.locator('#overlay h3').count()) === 0);
   });
 
   // GET /home says the free time is used up: the window opens before anything is sent.
   await open(async (page, be) => {
-    await page.goto(ORIGIN + '/#/home'); await page.waitForSelector('#main .workspacehead');
-    const lede = (await page.locator('#main p.lede').innerText()).replace(/\s+/g, ' ');
-    check('Home says the free time is used up and when it is back, as a link to the plan page', lede.includes("This week's free recording is used up. It is back on 7 Dec.") && (await page.locator('#main p.lede a.usage[href="#/plan"]').count()) === 1, lede);
-    await page.click('button[data-act=quick]');
+    await page.goto(ORIGIN + '/#/home'); await page.waitForSelector('.main .rec-hero');
+    const lede = (await page.locator('.main .rec-hero').innerText()).replace(/\s+/g, ' ');
+    check('Home says the free time is used up and when it is back, as a link to the plan page', lede.includes("This week's free recording is used up. It is back on 7 Dec.") && (await page.locator('.main .rec-hero a[data-act=usage][href="#/plan"]').count()) === 1, lede);
+    await page.click('.rec-btn');
     const w = await win(page);
     check('Record now with the free time used up: the window, and nothing sent (no lecture made, no microphone)', w.includes("This week's free recording is used up") && be.posts.length === 0 && page.url().endsWith('#/home'), { w, posts: be.posts });
     await page.click('#overlay [data-act=q-later]'); await page.waitForTimeout(200);
     check('Not now closes it', (await page.locator('#overlay h3').count()) === 0);
-    await page.goto(ORIGIN + '/#/new'); await page.waitForSelector('.modes'); await page.click('.modes button.mode[data-act=mode-slides]');
-    const aside = (await page.locator('#main aside .sheet').innerText()).replace(/\s+/g, ' ');
+    await page.goto(ORIGIN + '/#/new'); await page.waitForSelector('.choice'); await page.click('.choice button[data-act=mode-slides]');
+    const aside = (await page.locator('.main').innerText()).replace(/\s+/g, ' ');
     check('a study pack from the slides is still offered, without the plan line', aside.includes('does not use your recording time') && !aside.includes('free recording'), aside);
-    await page.goto(ORIGIN + '/#/pack/c1'); await page.waitForSelector('[data-act=makepack]'); await page.click('[data-act=makepack]');
-    await page.waitForSelector('text=Halfold is building your review pack', { timeout: 5000 }).catch(() => {});
-    check('a review pack is not limited: it is being made, no window', (await page.locator('#main').innerText()).includes('Halfold is building your review pack') && (await page.locator('#overlay h3').count()) === 0);
+    await page.goto(ORIGIN + '/#/pack/c1'); await page.waitForSelector('.main .card button.btn.primary'); await page.click('.main .card button.btn.primary');
+    await page.waitForSelector('text=Hal is building your review pack', { timeout: 5000 }).catch(() => {});
+    check('a review pack is not limited: it is being made, no window', (await page.locator('.main').innerText()).includes('Hal is building your review pack') && (await page.locator('#overlay h3').count()) === 0);
   }, { billing: BILL({ free: { leftSeconds: 0 } }) });
 
   // A course recorded for the class is free: no window before sending.
   await open(async (page, be) => {
-    await page.goto(ORIGIN + '/#/home'); await page.waitForSelector('#main .workspacehead'); await page.click('button[data-act=quick]');
+    await page.goto(ORIGIN + '/#/home'); await page.waitForSelector('.main .rec-hero'); await page.click('.rec-btn');
     await page.waitForTimeout(800);
     check('free time used up in a course the class made free: the lecture is asked for (the server decides)', be.posts.length === 1, be.posts);
   }, { billing: BILL({ free: { leftSeconds: 0 }, classFree: [{ courseId: 'c1', code: 'ECON 1001', readers: 5, needed: 5, free: true }] }), refused: { message: 'x', reason: 'weekly_cap' } });
 
   await open(async page => {
-    await page.goto(ORIGIN + '/#/home'); await page.waitForSelector('#main .workspacehead'); await page.click('button[data-act=quick]');
+    await page.goto(ORIGIN + '/#/home'); await page.waitForSelector('.main .rec-hero'); await page.click('.rec-btn');
     const w = await win(page);
     check('402 balance_empty: the Add money window, its amounts, and that the money is used up', w.includes('Add money') && w.includes('The money you added is used up') && /HK\$50\s*HK\$118\s*HK\$236/.test(w) && w.includes('bank card, Alipay or WeChat Pay'), w);
   }, { refused: BALANCE, billing: BILL({ plan: 'payg', free: { leftSeconds: 0 }, payg: { method: 'balance', balance: 0 } }) });
 
   await open(async page => {
-    await page.goto(ORIGIN + '/#/home'); await page.waitForSelector('#main .workspacehead'); await page.click('button[data-act=quick]');
+    await page.goto(ORIGIN + '/#/home'); await page.waitForSelector('.main .rec-hero'); await page.click('.rec-btn');
     const w = await win(page);
     check('429 weekly_cap on a paid plan: the weekly limit of paid plans, back on Monday', w.includes("You have reached this week's recording limit") && w.includes('Paid plans cover up to 15 h a week') && w.includes('Recording is back on Monday'), w);
   }, { refused: CAP, billing: BILL({ plan: 'term' }) });
 
   await open(async page => {
-    await page.goto(ORIGIN + '/#/home'); await page.waitForSelector('#main .workspacehead'); await page.click('button[data-act=quick]');
+    await page.goto(ORIGIN + '/#/home'); await page.waitForSelector('.main .rec-hero'); await page.click('.rec-btn');
     const w = await win(page);
     check('429 weekly_cap on the free plan (a course recorded for the class): what Halfold allows, not "paid plans"', w.includes('Halfold records up to 15 h a week, courses you record for your class included.') && !w.includes('Paid plans'), w);
   }, { refused: CAP });
@@ -124,8 +125,8 @@ const BILL = (o = {}) => ({ plan: 'free', currency: 'HK$',
     await link(page);
     const w = await win(page);
     check('a server without billing: the plain window with the server\'s sentence and a link to the plans', w.includes('You have reached the limit of your plan') && w.includes(FREE.message) && (await page.locator('#overlay a[data-act=seeplans][href="#/plan"]').count()) === 1, w);
-    await page.goto(ORIGIN + '/#/settings'); await page.waitForSelector('[data-act=signout]');
-    const s = (await page.locator('#main').innerText()).replace(/\s+/g, ' ');
+    await page.goto(ORIGIN + '/#/settings'); await page.waitForSelector('button:text-is("Sign out")');
+    const s = (await page.locator('.main').innerText()).replace(/\s+/g, ' ');
     check('Settings without billing: no plan section, no recording minutes, no plan cards', !s.includes('Plan and usage') && !s.includes('recording minutes') && (await page.locator('.plans').count()) === 0, s.slice(0, 300));
   }, { billing: null });
 

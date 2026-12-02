@@ -1,6 +1,7 @@
-// The billing pages of 2026-11-26 on our server (pages/Plan.tsx, pages/Pricing.tsx, API-CHANGES.md 19 and 20). Real-backend mode
-// (fake API by request interception), built app only. Everyone pays first: no card on file, nothing charged after a month ends,
-// and a classmate's code gives time, not money.
+// The billing pages of 2026-11-26 on our server (pages/Plan.tsx, pages/Pricing.tsx, API-CHANGES.md 19 and 20), drawn in the look
+// from before the Studio design (the designer's 2026-11-23 pages: the sidebar, cards, the public top bar with the Hal logo).
+// Real-backend mode (fake API by request interception), built app only. Everyone pays first: no card on file, nothing charged
+// after a month ends, and a classmate's code gives time, not money.
 //   - #/plan: the plan now (free time left, this month and the balance, or the semester pass), the ways on, the class-free
 //     courses, the promo code field and the student's own code and link. Settings: one line and "See the plans →", no plan
 //     cards (GET /plans is not asked for) and no recording minutes.
@@ -8,10 +9,12 @@
 //     POST /billing/payg {method: "balance"} (always a JSON body); off with DELETE /billing/payg; the semester pass by
 //     POST /checkout {planId: "term"}. A url goes to Stripe's page; url null says paying is not switched on yet.
 //   - promo codes: POST /billing/promo {code}; the server's refusal in a notice, in Chinese too.
-//   - #/r/CODE: signed out, the sign-in page with the code as the invite code (sent with the first try when signing in by
-//     email); signed in, the plan page with the code in the field; a code kept from the link is used once after sign-in.
+//   - #/r/CODE: signed out, the sign-in page with the code as the invite code (in the field from the first step when signing in
+//     by email, and sent with the first try); signed in, the plan page with the code in the field; a code kept from the link is
+//     used once after sign-in.
 //   - GET /shared/:id sends the token of a signed-in reader (the server counts readers), none when signed out.
-//   - #/pricing and #/terms: public, linked from the footer; their words say "pay first", never a card charged later.
+//   - #/pricing and #/terms: public, linked from the footer, under the public top bar (Hal logo, Sign in); their words say
+//     "pay first", never a card charged later. No way to pay by card anywhere, and the student's own code shows no money.
 //   - Chinese: no English left on the plan, pricing and rules pages, and no Traditional character in Simplified.
 const path = require('path');
 const { chromium, ORIGIN, serve, setConfig } = require('./harness');
@@ -27,7 +30,7 @@ const BILL = (o = {}) => ({ plan: o.plan || 'free', currency: 'HK$',
   payg: { ratePerHour: 4, monthlyCap: 118, monthSeconds: 0, monthAmount: 0, billOn: '2026-11-30', method: null, cardLast4: '', balance: 0, topUpOptions: [50, 118, 236], ...(o.payg || {}) },
   term: { price: 398, endsOn: '2026-12-23' }, classReaders: 5,
   classFree: o.classFree || [{ courseId: 'c1', code: 'ECON 1001', readers: 3, needed: 5, free: false }, { courseId: 'c2', code: 'MATH 2011', readers: 5, needed: 5, free: true }],
-  promo: { applied: null, bonusSeconds: 10800, ...(o.promo || {}) }, referral: { code: 'ANN427', signups: 2, paid: 1, earned: 0, sharePct: 0, bonusSecondsPerSignup: 3600 } });
+  promo: { applied: null, bonusSeconds: 10800, ...(o.promo || {}) }, referral: { code: 'ANN427', signups: 2, paid: 1, earned: 0, sharePct: 0, bonusSecondsPerSignup: 3600, ...(o.referral || {}) } });
 
 (async () => {
   const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
@@ -58,12 +61,12 @@ const BILL = (o = {}) => ({ plan: o.plan || 'free', currency: 'HK$',
       return j({ message: 'Not found' }, 404);
     });
     const page = await ctx.newPage(); page.on('pageerror', e => errs.push(e.message));
-    const signIn = async () => { await page.goto(ORIGIN + '/#/signin'); await page.fill('input[name=code]', 'abc'); await page.click('form.auth button'); await page.waitForSelector('.nav a[href="#/review"]'); };
+    const signIn = async () => { await page.goto(ORIGIN + '/#/signin'); await page.fill('input[name=code]', 'abc'); await page.click('form.auth button'); await page.waitForSelector('.side a[href="#/review"]'); };
     try { await fn(page, be, signIn); } finally { await ctx.close(); }
   }
-  /* What a reader sees, as text: textContent (the labels in .meta are written in capitals by the stylesheet only), with a
-     space after each block and without the options of a select. */
-  const text = async (page, sel = '#main') => (await page.locator(sel).evaluate(el => { const c = el.cloneNode(true); c.querySelectorAll('select').forEach(x => x.remove()); c.querySelectorAll('p, li, h1, h2, h3, div, span, button, a, b').forEach(x => x.append(' ')); return c.textContent; })).replace(/\s+/g, ' ').trim();
+  /* What a reader sees, as text: textContent, with a space after each block and without the options of a select. The page
+     inside the signed-in frame is .main (the sidebar is left out); a public page is all of #app. */
+  const text = async (page, sel = '.main') => (await page.locator(sel).evaluate(el => { const c = el.cloneNode(true); c.querySelectorAll('select').forEach(x => x.remove()); c.querySelectorAll('p, li, h1, h2, h3, div, span, button, a, b').forEach(x => x.append(' ')); return c.textContent; })).replace(/\s+/g, ' ').trim();
   const win = async page => { await page.waitForSelector('#overlay h3', { timeout: 5000 }).catch(() => {}); return text(page, '#overlay').catch(() => ''); };
   const plan = async page => { await page.goto(ORIGIN + '/#/plan'); await page.waitForSelector('.pcard'); };
   const toast = async (page, s) => { await page.waitForFunction(x => [...document.querySelectorAll('.toast')].some(t => t.textContent.includes(x)), s, { timeout: 5000 }).catch(() => {}); return page.locator('.toast').last().innerText().catch(() => ''); };
@@ -80,16 +83,16 @@ const BILL = (o = {}) => ({ plan: o.plan || 'free', currency: 'HK$',
     const ref = await page.locator('#refUrl').inputValue();
     check('the student\'s own code and link, time only: no share of payments, no money earned', ref === ORIGIN + '/#/r/ANN427' && t.includes('Code ANN427.') && t.includes('You get 1 h for each one') && t.includes('2 classmates have signed up with it.')
       && !/%|earned|paid\b/i.test(t.slice(t.indexOf('Your code'))), { ref, t: t.slice(t.indexOf('Your code')) });
-    check('the page title, Settings lit in the navigation, and nothing about a card', (await page.title()) === 'Plan and recording time · Halfold' && (await page.locator('.nav a[href="#/settings"][aria-current=page]').count()) === 1
+    check('the page title, Plan lit in the sidebar, and nothing about a card', (await page.title()) === 'Plan and recording time · Halfold' && (await page.locator('.side a.n.on').evaluateAll(a => a.map(x => x.getAttribute('href')).join())) === '#/plan'
       && !/card ending|Check the card|charged once|after the month ends, by card/i.test(t));
     await page.goto(ORIGIN + '/#/settings'); await page.waitForSelector('[data-act=open-plan]');
     const s = await text(page);
     check('Settings: the plan in one line and "See the plans →" to #/plan; no plan cards, no minutes, no GET /plans', s.includes('Plan and usage') && s.includes('Free recording left this week: 50 min.') && (await page.locator('a[data-act=open-plan][href="#/plan"]').count()) === 1
       && (await page.locator('.plans, .plan').count()) === 0 && !s.includes('recording minutes') && !be.log.includes('GET /plans'), { s: s.slice(0, 400), log: be.log });
-    await page.goto(ORIGIN + '/#/home'); await page.waitForSelector('#main p.lede');
-    check('Home: the plan line instead of the recording minutes', (await text(page, '#main p.lede')) === 'Free recording left this week: 50 min.');
-    await page.goto(ORIGIN + '/#/new'); await page.waitForSelector('#main aside .sheet');
-    check('New lecture: the same line beside the form', (await text(page, '#main aside .sheet')).includes('Free recording left this week: 50 min.'));
+    await page.goto(ORIGIN + '/#/home'); await page.waitForSelector('.main .rec-hero a[data-act=usage]');
+    check('Home: the plan line instead of the recording minutes', (await text(page, '.main .rec-hero a[data-act=usage]')) === 'Free recording left this week: 50 min.');
+    await page.goto(ORIGIN + '/#/new'); await page.waitForSelector('.main .page-h a[data-act=usage]');
+    check('New lecture: the same line beside the form', (await text(page, '.main .page-h a[data-act=usage]')).includes('Free recording left this week: 50 min.'));
   });
 
   // Pay as you go with no money yet: the amounts, then Stripe's page
@@ -106,31 +109,31 @@ const BILL = (o = {}) => ({ plan: o.plan || 'free', currency: 'HK$',
   // Pay as you go with money left from before; then off
   await open({ billing: BILL({ payg: { balance: 42 } }) }, async (page, be, signIn) => {
     await signIn(); await plan(page);
-    check('the free plan with money added before says so', (await text(page, '.pcard')).includes('Money added before: HK$42. Turn pay as you go on to use it.'));
+    check('the free plan with money added before says so', (await text(page, '.pcard.now')).includes('Money added before: HK$42. Turn pay as you go on to use it.'));
     await page.click('[data-act=go-payg]'); const w = await win(page);
     await page.click('#overlay [data-act=payg-on]'); await page.waitForSelector('text=This month so far', { timeout: 5000 }).catch(() => {});
-    const t = await text(page, '.pcard'), n = await toast(page, 'Pay as you go is on.');
+    const t = await text(page, '.pcard.now'), n = await toast(page, 'Pay as you go is on.');
     check('money left from before: Turn it on sends POST /billing/payg {"method":"balance"} and the page shows this month and the balance', w.includes('You have HK$42 left from before.') && be.bodies['POST /billing/payg'] === '{"method":"balance"}'
       && t.includes('This month so far') && t.includes('HK$0') && t.includes('Balance: HK$42.') && n.includes('Pay as you go is on.'), { w, t, body: be.bodies['POST /billing/payg'] });
     await page.click('[data-act=payg-off]'); const off = await win(page);
     await page.click('#overlay [data-act=stop-payg]'); await page.waitForSelector('text=Free recording left this week', { timeout: 5000 }).catch(() => {});
     check('Turn pay as you go off: the balance stays (no month-end charge), DELETE /billing/payg, back to the free time', off.includes('Your balance stays for when you turn it on again.') && !/charged/i.test(off) && be.log.includes('DELETE /billing/payg')
-      && (await text(page, '.pcard')).includes('Free recording left this week'), off);
-    await page.goto(ORIGIN + '/#/home'); await page.waitForSelector('#main p.lede');
-    check('after turning it off, Home shows the free time again (GET /home asked again)', (await text(page, '#main p.lede')).startsWith('Free recording left this week'));
+      && (await text(page, '.pcard.now')).includes('Free recording left this week'), off);
+    await page.goto(ORIGIN + '/#/home'); await page.waitForSelector('.main .rec-hero a[data-act=usage]');
+    check('after turning it off, Home shows the free time again (GET /home asked again)', (await text(page, '.main .rec-hero a[data-act=usage]')).startsWith('Free recording left this week'));
   });
 
   // Pay as you go on, the balance empty; payments not set up on the server
   await open({ billing: BILL({ plan: 'payg', payg: { method: 'balance', balance: 0, monthSeconds: 9000, monthAmount: 10 } }), noStripe: true }, async (page, be, signIn) => {
     await signIn(); await plan(page);
-    const t = await text(page, '.pcard');
+    const t = await text(page, '.pcard.now');
     check('pay as you go: this month, the ceiling, the balance (empty), the free time first', t.includes('This month so far') && t.includes('HK$10') && t.includes('2 h 30 min recorded. A month never costs more than HK$118.') && t.includes('Balance: HK$0.')
       && t.includes('Your balance is empty') && t.includes('Free time is used first: 50 min left this week.'), t);
-    check('pay as you go: Home says this month and the balance', (await (async () => { await page.goto(ORIGIN + '/#/home'); await page.waitForSelector('#main p.lede'); return text(page, '#main p.lede'); })()) === 'This month: 2 h 30 min recorded, HK$10. Never more than HK$118. Balance: HK$0.');
+    check('pay as you go: Home says this month and the balance', (await (async () => { await page.goto(ORIGIN + '/#/home'); await page.waitForSelector('.main .rec-hero a[data-act=usage]'); return text(page, '.main .rec-hero a[data-act=usage]'); })()) === 'This month: 2 h 30 min recorded, HK$10. Never more than HK$118. Balance: HK$0.');
     await plan(page); await page.click('[data-act=addmoney]'); await page.click('#overlay [data-act=topup] >> nth=0'); await page.waitForSelector('#overlay h3:text-is("Paying is not switched on yet")', { timeout: 5000 }).catch(() => {});
     const w = await win(page);
     check('no payments set up (url null): "Paying is not switched on yet", nothing charged', w.includes('Paying is not switched on yet') && w.includes('Nothing was charged.') && be.bodies['POST /billing/topup'] === '{"amount":50}', w);
-    await page.click('#overlay .acts .btn'); await page.click('[data-act=go-term]');
+    await page.click('#overlay button:text-is("OK")'); await page.click('[data-act=go-term]');
     const w2 = await win(page);
     check('the semester pass with no payments set up: POST /checkout {"planId":"term"}, the same window', be.bodies['POST /checkout'] === '{"planId":"term"}' && w2.includes('Paying is not switched on yet'), w2);
   });
@@ -159,7 +162,7 @@ const BILL = (o = {}) => ({ plan: o.plan || 'free', currency: 'HK$',
     await page.fill('form.copy input[name=code]', ' abc123 '); await page.click('[data-act=promo]');
     await page.waitForSelector('text=Code ABC123 is on this account.', { timeout: 5000 }).catch(() => {});
     check('a promo code: POST /billing/promo {code} (spaces out, capitals), the billing it returns is shown', be.bodies['POST /billing/promo'] === '{"code":"ABC123"}' && (await text(page)).includes('Code ABC123 is on this account.')
-      && (await text(page, '.pcard')).includes('Includes 3 h of extra time from codes.') && (await toast(page, 'Promo code added.')).includes('Promo code added.'));
+      && (await text(page, '.pcard.now')).includes('Includes 3 h of extra time from codes.') && (await toast(page, 'Promo code added.')).includes('Promo code added.'));
   });
   await open({ promo409: true }, async (page, be, signIn) => {
     await signIn(); await page.evaluate(() => window.__sidenote.setLang('zh-Hans')); await plan(page);
@@ -171,26 +174,32 @@ const BILL = (o = {}) => ({ plan: o.plan || 'free', currency: 'HK$',
   // #/r/CODE
   await open({}, async (page, be) => {
     await page.goto(ORIGIN + '/#/r/zx81kq'); await page.waitForSelector('form.auth');
-    const f = { url: page.url(), code: await page.locator('input[name=code]').inputValue(), t: await text(page) };
+    const f = { url: page.url(), code: await page.locator('input[name=code]').inputValue(), t: await text(page, '#app') };
     check('#/r/CODE signed out: the sign-in page with the code as the invite code, and what it gives', f.url.endsWith('#/signin') && f.code === 'ZX81KQ' && f.t.includes('Code ZX81KQ from a classmate\'s link is filled in. A new account made with it gets 3 h of free recording.'), f);
+    /* The old public frame: the dotted page with the top bar (the Hal logo, yellow, back to the landing page) and the sign-in
+       card in the middle, the code in its invite field. No frame of the Studio design (header.hd, main#main, footer.ft). */
+    const fr = await page.evaluate(() => ({ dots: !!document.querySelector('#app > .pub.dots > nav.pub-nav'), logo: [...document.querySelectorAll('nav.pub-nav a.logo[href="#/"] svg.sid path')].some(p => p.getAttribute('fill') === '#FFD93B'),
+      card: !!document.querySelector('.pub .center > form.auth'), field: (document.querySelector('form.auth .field input[name=code]') || {}).value, studio: document.querySelectorAll('.hd, #main, .ft').length }));
+    check('#/r/CODE signed out: old public frame, sign-in invite field holds CODE', fr.dots && fr.logo && fr.card && fr.field === 'ZX81KQ' && fr.studio === 0, fr);
   });
-  // Email sign-in: the field on the second step, sent with the first try; the account made with it has the code already
+  // Email sign-in: the field holds the code from the first step (the old flow has it on both steps), and it is sent with the
+  // first try; the account made with it has the code already
   await open({ cfg: { SIGN_IN: 'email' }, session: (b, j) => { if (b.inviteCode !== 'ZX81KQ') return j({ message: 'no' }, 403); return j({ token: 't', user: { name: 'Ann' } }); },
     billing: BILL({ promo: { applied: 'ZX81KQ' } }) }, async (page, be) => {
     await page.goto(ORIGIN + '/#/r/ZX81KQ'); await page.waitForSelector('input[name=email]');
-    const first = await page.locator('input[name=code]').count();
+    const first = { code: await page.locator('input[name=code]').inputValue(), line: (await text(page, '#app')).includes('Code ZX81KQ from a classmate\'s link is filled in.') };
     await page.fill('input[name=email]', 'new@example.edu'); await page.click('form.auth button.btn'); await page.waitForSelector('input[name=otp]');
     const f = { code: await page.locator('input[name=code]').inputValue(), need: await page.locator('.field.need').count(), req: await page.locator('input[name=code]').getAttribute('required') };
-    await page.fill('input[name=otp]', '123456'); await page.click('form.auth button.btn'); await page.waitForSelector('.nav a[href="#/review"]'); await page.waitForTimeout(300);
+    await page.fill('input[name=otp]', '123456'); await page.click('form.auth button.btn'); await page.waitForSelector('.side a[href="#/review"]'); await page.waitForTimeout(300);
     const sent = JSON.parse(be.bodies['POST /session']);
-    check('email sign-in from the link: no field on the first step; on the second it is filled in, not marked, not required, and goes with the first try', first === 0 && f.code === 'ZX81KQ' && f.need === 0 && f.req === null
-      && sent.inviteCode === 'ZX81KQ' && be.log.filter(x => x === 'POST /session').length === 1, { f, sent });
+    check('email sign-in from the link: the field holds the code from the first step, with the line that says so; on the second it is still filled in, not marked, not required, and goes with the first try', first.code === 'ZX81KQ' && first.line && f.code === 'ZX81KQ' && f.need === 0 && f.req === null
+      && sent.inviteCode === 'ZX81KQ' && be.log.filter(x => x === 'POST /session').length === 1, { first, f, sent });
     check('an account made with the code: it is not sent again', !be.log.includes('POST /billing/promo') && (await page.evaluate(() => localStorage.getItem('sidenote.promo'))) === null);
   });
   // Invite sign-in with another code: the code kept from the link is used once after signing in
   await open({}, async (page, be) => {
     await page.goto(ORIGIN + '/#/r/ZX81KQ'); await page.waitForSelector('input[name=code]');
-    await page.fill('input[name=code]', 'inv-1'); await page.click('form.auth button'); await page.waitForSelector('.nav a[href="#/review"]');
+    await page.fill('input[name=code]', 'inv-1'); await page.click('form.auth button'); await page.waitForSelector('.side a[href="#/review"]');
     const n = await toast(page, 'Promo code added.');
     check('a code kept from the link is used once the account is there: POST /billing/promo, a notice, then forgotten', be.bodies['POST /billing/promo'] === '{"code":"ZX81KQ"}' && n.includes('Promo code added.')
       && (await page.evaluate(() => localStorage.getItem('sidenote.promo'))) === null, { log: be.log, n });
@@ -212,19 +221,53 @@ const BILL = (o = {}) => ({ plan: o.plan || 'free', currency: 'HK$',
 
   // Public pages
   await open({}, async page => {
-    await page.goto(ORIGIN + '/#/'); await page.waitForSelector('footer.ft');
-    const foot = await page.locator('footer.ft nav a').allInnerTexts(), top = await page.locator('.hd .nav a[href="#/pricing"]').count();
-    await page.click('footer.ft a[href="#/pricing"]'); await page.waitForSelector('.pricegrid');
-    const p = await page.evaluate(() => { document.querySelectorAll('details').forEach(d => { d.open = true; }); return document.querySelector('#main').innerText.replace(/\s+/g, ' '); });
+    /* #/pricing opened from a link, signed out: the old public top bar, with the Hal logo (yellow) back to the landing page
+       and a way to sign in. */
+    await page.goto(ORIGIN + '/#/pricing'); await page.waitForSelector('.pricegrid');
+    const hd = await page.evaluate(() => ({ logo: [...document.querySelectorAll('.pub .dots nav.pub-nav a.logo[href="#/"] svg.sid path')].some(p => p.getAttribute('fill') === '#FFD93B'),
+      signin: [...document.querySelectorAll('nav.pub-nav a[href="#/signin"]')].map(a => a.textContent.trim()), studio: document.querySelectorAll('.hd, #main, .ft').length }));
+    check('pricing signed out: old public header with the Hal logo and a sign-in link', hd.logo && JSON.stringify(hd.signin) === '["Sign in"]' && hd.studio === 0, hd);
+    await page.goto(ORIGIN + '/#/'); await page.waitForSelector('footer.f');
+    const foot = await page.locator('footer.f a').allInnerTexts(), top = await page.locator('.pub-nav a[href="#/pricing"]').count();
+    await page.click('footer.f a[href="#/pricing"]'); await page.waitForSelector('.pricegrid');
+    const p = await page.evaluate(() => { document.querySelectorAll('details').forEach(d => { d.open = true; }); return document.querySelector('#app').innerText.replace(/\s+/g, ' '); });
     check('the footer has Pricing and Rules, the public top bar Pricing; #/pricing without signing in: three ways, the ceiling', JSON.stringify(foot) === '["Pricing","Rules","Help","Privacy"]' && top === 1 && page.url().endsWith('#/pricing')
       && p.includes('Free to start. Never more than HK$118 a month.') && (await page.locator('.pricecard').count()) === 3 && p.includes('1 h 30 min of recording every week.') && p.includes('Turn it on in your account when you need it.'), { foot, p: p.slice(0, 500) });
     check('#/pricing says pay first, never a card charged after the month', p.includes('Add money first, and recording draws on it. Nothing is charged later, and nothing renews.') && p.includes('You add money first, by bank card, Alipay or WeChat Pay, and recording draws on it.')
       && !/pay after the month|after each month ends|charged once/i.test(p), p);
-    await page.click('#main a[href="#/terms"]'); await page.waitForURL(/#\/terms$/); await page.waitForSelector('#main h1:text-is("How free time and paying work")');
-    const r = await page.evaluate(() => document.querySelector('#main').textContent.replace(/\s+/g, ' '));
+    await page.click('#app a[href="#/terms"]:has-text("in full")'); await page.waitForURL(/#\/terms$/); await page.waitForSelector('#app h1:text-is("How free time and paying work")');
+    const r = await page.evaluate(() => document.querySelector('#app').textContent.replace(/\s+/g, ' '));
     check('#/terms: the rules in full, pay first, a code gives time and no money', r.includes('How free time and paying work') && r.includes('You pay first: you add money to your balance') && r.includes('No card is kept, and nothing is charged after the month ends.')
       && r.includes('Your balance stays for when you turn it on again.') && r.includes('Nobody is paid money for it.') && !/With a bank card|still charged after the month ends|card ending|may receive a reward/i.test(r)
       && (await page.title()) === 'How free time and paying work · Halfold', r.slice(0, 400));
+  });
+
+  // No way to pay by card, no charge at the end of a month, no money for a code, in every language: whatever the billing still
+  // carries (the last digits of a card, a share of what classmates pay, money earned), none of it is shown.
+  await open({ billing: BILL({ payg: { cardLast4: '4242' }, referral: { sharePct: 10, earned: 25 } }) }, async (page, be, signIn) => {
+    await signIn(); await plan(page);
+    /* A control (on the page or in a window) that would choose a card or name one. */
+    const cards = () => page.evaluate(() => [...document.querySelectorAll('.main :is(button, a, input, select, label, [role=radio]), #overlay :is(button, a, input, select, label, [role=radio])')]
+      .filter(el => /card|4242/i.test([el.textContent, el.value, el.getAttribute('aria-label'), el.getAttribute('data-act'), el.getAttribute('placeholder')].join(' '))).map(el => el.outerHTML.slice(0, 160)));
+    const onPage = await cards(), planText = await text(page), ref = await text(page, '.pcard:has(#refUrl)');
+    await page.click('[data-act=go-payg]'); await win(page); const inWin = await cards(); await page.keyboard.press('Escape');
+    const month = {};
+    for (const lang of ['en', 'zh-Hant', 'zh-Hans']) { await page.evaluate(l => window.__sidenote.setLang(l), lang);
+      for (const h of ['#/pricing', '#/terms']) { await page.goto(ORIGIN + '/' + h); await page.waitForSelector('#app h1'); await page.waitForTimeout(200);
+        const v = await page.evaluate(() => { document.querySelectorAll('details').forEach(d => { d.open = true; }); return document.querySelector('#app').textContent.replace(/\s+/g, ' '); });
+        const m = v.match(/.{0,60}(end of the month|月底扣).{0,60}/i); if (m) month[lang + h] = m[0]; } }
+    check('no card method, no month-end charge, no cash share', !onPage.length && !inWin.length && !planText.includes('4242') && !Object.keys(month).length && ref.includes('Code ANN427.') && !/HK\$|%/.test(ref),
+      { onPage, inWin, month, ref });
+  });
+
+  // The plan page in Traditional, on pay as you go: the heading, the way to add money and the promo code are all Chinese.
+  await open({ billing: BILL({ plan: 'payg', payg: { method: 'balance', balance: 20 } }) }, async (page, be, signIn) => {
+    await signIn(); await page.evaluate(() => window.__sidenote.setLang('zh-Hant')); await plan(page);
+    const zh = s => /[一-鿿]/.test(s || '') && !/[A-Za-z]/.test(s || '');
+    const L = { crumb: await text(page, '.main .crumb'), h1: await text(page, '.main .page-h h1'), add: await text(page, '[data-act=addmoney]'), promoH: await text(page, '.pcard:has([data-act=promo]) h2'),
+      promo: await text(page, '[data-act=promo]'), promoField: await page.locator('form.copy input[name=code]').getAttribute('aria-label') };
+    await page.click('[data-act=addmoney]'); L.addWin = await text(page, '#overlay h3');
+    check('#/plan in zh-Hant: plan heading, top-up and promo labels are Chinese', Object.values(L).every(zh) && L.h1 === '方案與錄音時長' && L.add === '增值' && L.addWin === '增值' && L.promoH === '推廣碼' && L.promo === '使用', L);
   });
 
   // Chinese: nothing left in English, nothing Traditional in Simplified
@@ -237,7 +280,7 @@ const BILL = (o = {}) => ({ plan: o.plan || 'free', currency: 'HK$',
     const left = {}, trad = {};
     for (const lang of ['zh-Hant', 'zh-Hans']) {
       await page.evaluate(l => window.__sidenote.setLang(l), lang);
-      for (const h of ['#/plan', '#/settings', '#/home', '#/pricing', '#/terms']) { await page.goto(ORIGIN + '/' + h); await page.waitForSelector('#main h1'); await page.waitForTimeout(200);
+      for (const h of ['#/plan', '#/settings', '#/home', '#/pricing', '#/terms']) { await page.goto(ORIGIN + '/' + h); await page.waitForSelector('#app h1'); await page.waitForTimeout(200);
         const r = await sweep(), all = r.pop(); if (r.length) left[lang + h] = r;
         if (lang === 'zh-Hans') { const bad = [...new Set([...all].filter(c => /[一-鿿]/.test(c) && toCN(c) !== c))]; if (bad.length) trad[h] = bad.join(''); } }
       await page.goto(ORIGIN + '/#/plan'); await page.waitForSelector('.pcard'); await page.click('[data-act=go-payg]'); await win(page);
