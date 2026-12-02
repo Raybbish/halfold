@@ -3,7 +3,7 @@
   "free": { "weeklyHours": 1.5, "audioDays": 30 },
   "payg": { "ratePerHour": 4, "monthlyCap": 118, "topUpOptions": [50, 118, 236], "minTopUp": 20, "maxTopUp": 2000 },
   "paid": { "weeklyHours": 15 },
-  "term": { "price": 398, "ends": ["2026-12-23", "2027-05-28", "2027-12-22"], "minDays": 28 },
+  "term": { "price": 398, "ends": ["2026-12-23", "2027-05-25", "2027-12-22"], "minDays": 28 },
   "promo": { "bonusHours": 3, "newAccountDays": 14 },
   "referral": { "bonusHours": 1 },
   "classReaders": 5

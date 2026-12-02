@@ -355,7 +355,7 @@ test("no more monthly lecture count, daily live minutes or monthly review packs"
 });
 
 /* A day the committed plans.json has semester ends for, whatever the date of the test run: the plans tests look at
-   GET /plans as of this moment. Semesters end 2026-12-23, 2027-05-28 and 2027-12-22. */
+   GET /plans as of this moment. Semesters end 2026-12-23, 2027-05-25 and 2027-12-22. */
 const AT = new Date("2026-11-24T04:00:00Z");
 test("GET /plans: the Semester pass card shows its end date and price, two cards, Free and Semester pass", async t => {
   const s = setup({ realPlans: true }); t.after(() => s.close());
@@ -368,7 +368,7 @@ test("GET /plans: the Semester pass card shows its end date and price, two cards
     "Then pay as you go: HK$4 an hour, at most HK$118 a month", "Recordings kept for 30 days"] };
   assert.deepEqual(plans(AT), { current: "free", plans: [free, term("23 Dec 2026")] });
   /* Bought within 28 days of a semester's end: the next one. */
-  assert.deepEqual(plans(new Date("2026-12-02T04:00:00Z")).plans[1], term("28 May 2027"));
+  assert.deepEqual(plans(new Date("2026-12-02T04:00:00Z")).plans[1], term("25 May 2027"));
   /* No semester end left: the card has no date and no price date. */
   const none = plans(new Date("2027-12-01T04:00:00Z")).plans[1];
   assert.equal(none.priceText, "HK$398"); assert.equal(none.features![0], "Every class until the end of the semester, without using free time");
@@ -502,7 +502,7 @@ test("semester pass: bought 20 days before a semester ends, it runs to the next 
   await s.signIn(); const user = s.store.user(uid(s))!;
   /* 20 days before 2026-12-23 */
   assert.equal(await s.billing.buyTerm(user, ORIGIN, new Date("2026-12-03T04:00:00Z")), "https://checkout.stripe.test/cs_test_1");
-  assert.deepEqual([s.payments.requests[0].productName, s.store.checkout("cs_test_1")!.plan], ["Halfold semester pass, until 28 May 2027", "2027-05-28"]);
+  assert.deepEqual([s.payments.requests[0].productName, s.store.checkout("cs_test_1")!.plan], ["Halfold semester pass, until 25 May 2027", "2027-05-25"]);
   /* 29 days before: this one. */
   await s.billing.buyTerm(user, ORIGIN, new Date("2026-11-24T04:00:00Z"));
   assert.deepEqual([s.payments.requests[1].productName, s.store.checkout("cs_test_2")!.plan], ["Halfold semester pass, until 23 Dec 2026", "2026-12-23"]);
@@ -1095,19 +1095,19 @@ test("plans.json: the committed file is valid; the old format with a plans array
     free: { weeklyHours: 1.5, audioDays: 30 },
     payg: { ratePerHour: 4, monthlyCap: 118, topUpOptions: [50, 118, 236], minTopUp: 20, maxTopUp: 2000 },
     paid: { weeklyHours: 15 },
-    term: { price: 398, ends: ["2026-12-23", "2027-05-28", "2027-12-22"], minDays: 28 },
+    term: { price: 398, ends: ["2026-12-23", "2027-05-25", "2027-12-22"], minDays: 28 },
     promo: { bonusHours: 3, newAccountDays: 14 },
     referral: { bonusHours: 1 },
     classReaders: 5
   });
   /* The first last day at least 28 days away. */
   assert.equal(termEndsOn(book, "2026-11-25"), "2026-12-23");
-  assert.equal(termEndsOn(book, "2026-11-26"), "2027-05-28");
+  assert.equal(termEndsOn(book, "2026-11-26"), "2027-05-25");
   assert.equal(termEndsOn(book, "2027-11-24"), "2027-12-22");
   assert.equal(termEndsOn(book, "2027-11-25"), null);
   assert.deepEqual(semesterOf(book, "2026-09-01"), { start: null, end: "2026-12-23" });
   assert.deepEqual(semesterOf(book, "2026-12-23"), { start: null, end: "2026-12-23" });
-  assert.deepEqual(semesterOf(book, "2026-12-24"), { start: "2026-12-23", end: "2027-05-28" });
+  assert.deepEqual(semesterOf(book, "2026-12-24"), { start: "2026-12-23", end: "2027-05-25" });
   assert.equal(semesterOf(book, "2027-12-23"), null);
   assert.equal(money("HKD", 98), "HK$98"); assert.equal(money("hkd", 12.5), "HK$12.50"); assert.equal(money("JPY", 500), "500 JPY");
   assert.equal(symbol("HKD"), "HK$");

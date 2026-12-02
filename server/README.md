@@ -215,7 +215,7 @@ R2 和每天的备份（`deploy/server/backup.sh`）可以用同一个 bucket：
 npm run plan -- list                                   每个学生：方案、学期通到哪天、余额
 npm run plan -- show <邮箱|邀请码>                       本周已录和免费剩余、本月付费、推广时长、学期通录了多久
 npm run plan -- give <邮箱|邀请码> --hours 2             送 2 小时推广时长
-npm run plan -- give <邮箱|邀请码> --term-until 2027-05-28   学期通到那天结束（FPS、PayMe 付款的人；早于今天的日期就是结束）
+npm run plan -- give <邮箱|邀请码> --term-until 2027-05-25   学期通到那天结束（FPS、PayMe 付款的人；早于今天的日期就是结束）
 ```
 
 **接 Stripe（测试模式，不会扣真钱）**：
