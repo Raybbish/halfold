@@ -293,6 +293,12 @@ const BILL = (o = {}) => ({ plan: o.plan || 'free', currency: 'HK$',
     await page.evaluate(() => window.__sidenote.setLang('zh-Hans')); await plan(page);
     const t = await text(page);
     check('Simplified uses 充值, Traditional 增值', t.includes('之前充值的钱：HK$42') && (await (async () => { await page.evaluate(() => window.__sidenote.setLang('zh-Hant')); await page.waitForTimeout(200); return text(page); })()).includes('之前增值的錢：HK$42'), t.slice(0, 300));
+    /* The billing pages say 方案 for a plan; the old table's lines (Settings, the crumb) must not turn it into 套餐. */
+    await page.evaluate(() => window.__sidenote.setLang('zh-Hans')); await plan(page);
+    const p = await page.evaluate(() => document.body.innerText);
+    await page.evaluate(() => { location.hash = '#/settings'; }); await page.waitForTimeout(400);
+    const s = await page.evaluate(() => document.body.innerText);
+    check('Simplified says 方案 for a plan everywhere, never 套餐 (plan page with its crumb, Settings)', p.includes('主页 / 方案') && p.includes('方案与录音时长') && s.includes('方案与用量') && !/套餐/.test(p + s), { plan: (p.match(/.{0,12}套餐.{0,12}/g) || []).slice(0, 4), settings: (s.match(/.{0,12}套餐.{0,12}/g) || []).slice(0, 4) });
   });
 
   check('no page errors', errs.length === 0, errs);

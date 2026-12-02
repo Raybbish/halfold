@@ -9,13 +9,13 @@ import { cur, state } from "../../state/app";
 import { lineAt, marksOf } from "../../features/marks";
 import { store } from "../../lib/store";
 import { addNote, addSumLine, commitActive, inPlace, isNew, markToNote, sweepNotes } from "../../features/notes/edit";
-import { t } from "../../i18n";
+import { loc, t } from "../../i18n";
 import { css } from "../../ui/css";
 import { fx } from "../../ui/Fx";
 import { isFiling } from "../../features/notes/watch";
 import { Point, Tools, edAttrs, edHtml, edPlain, hasSlides } from "./parts";
 import { bump } from "../../lib/bus";
-import { addPoint, feedbackModal, jump, pickSlides } from "./actions";
+import { addPoint, feedbackModal, jump, pickSlides, setTab } from "./actions";
 
 const toggleSec = (i: number) => { commitActive(); if (state.closed.has(i)) state.closed.delete(i); else state.closed.add(i); bump(); };
 const collapseAll = (d: Detail) => { commitActive(); state.closed = state.closed.size ? new Set() : new Set(d.sections.map((_, i) => i)); bump(); };
@@ -51,5 +51,16 @@ export function Notes({ d }: { d: Detail }) {
     {edSum ? <p className="noprint" style={css("margin-top:6px")}><button className="ts" onClick={addSumLine}>{t("＋ Add a line")}</button></p> : null}</div> : null;
   const hint = n2 && ed && !store.get("edited1") ? <p className="small muted noprint hint">{t("Click any note to change it. Enter adds a note below it. The star marks a key point. Changes save by themselves.")}</p> : null;
   return <>{brief}{toc}<Marks d={d} /><Tools d={d} save />{hint}{many ? <div className="tools" style={css("margin-top:-6px")}><button className="ts" data-act="collapse" onClick={() => collapseAll(d)}>{t(state.closed.size ? "Expand all topics" : "Collapse all topics")}</button></div> : null}{d.alerts.map((a, i) => <div key={i} className="alert"><span className="tag amber">{t(a.kind)}</span><span data-notr="">{a.text}</span><button className="ts" onClick={() => jump(+a.t)}>{fmt(a.t)}</button></div>)}<div style={css("height:10px")}></div>
-    {sections.length ? sections : <p className="muted">{t(d.sections.some(s => s.points.length) ? "Nothing to show with this filter." : "No notes in this lecture.")}</p>}{shared || d.slides.length || isFiling(cur!.l.id) ? null : <p className="small muted noprint" style={css("margin-top:18px")}>{t("No slides for this lecture yet. ")}<button className="ts" style={css("font-size:inherit")} onClick={pickSlides}>{t("Add slides")}</button></p>}{shared ? null : <p className="small muted noprint" style={css("margin-top:18px")}>{t("Something wrong in these notes? ")}<button className="ts" style={css("font-size:inherit")} onClick={feedbackModal}>{t("Tell us")}</button></p>}</>;
+    {sections.length ? sections : <p className="muted">{t(d.sections.some(s => s.points.length) ? "Nothing to show with this filter." : "No notes in this lecture.")}</p>}{shared ? null : <NextStep d={d} />}{shared || d.slides.length || isFiling(cur!.l.id) ? null : <p className="small muted noprint" style={css("margin-top:18px")}>{t("No slides for this lecture yet. ")}<button className="ts" style={css("font-size:inherit")} onClick={pickSlides}>{t("Add slides")}</button></p>}{shared ? null : <p className="small muted noprint" style={css("margin-top:18px")}>{t("Something wrong in these notes? ")}<button className="ts" style={css("font-size:inherit")} onClick={feedbackModal}>{t("Tell us")}</button></p>}</>;
+}
+
+/* At the end of the student's own notes (4 notes or more), a nudge to the quiz and the flashcards: testing yourself
+   does more for memory than reading again. From the designer's 2026-11-26 round; not on the shared page or in print. */
+function NextStep({ d }: { d: Detail }) {
+  const q = d.quiz.length, c = d.flashcards.length;
+  if (d.sections.reduce((n, s) => n + s.points.length, 0) < 4 || !(q || c)) return null;
+  return <div className="card noprint" id="nextstep" style={css("margin-top:18px")}><b>{t("Read it? Now see what stayed.")}</b>
+    <p className="small muted" style={css("margin:4px 0 12px")}>{t("Testing yourself after reading does more for your memory than reading the notes again.")}</p>
+    <div style={css("display:flex;gap:10px;flex-wrap:wrap")}>{q ? <button className="btn sm" data-act="toquiz" onClick={() => setTab("quiz")}>{loc("Take the " + q + "-question quiz", "做 " + q + " 題小測", "做 " + q + " 题小测")}</button> : null}
+      {c ? <button className="btn plain sm" data-act="tocards" onClick={() => setTab("cards")}>{loc("Go through " + plural(c, "flashcard"), "翻一遍 " + c + " 張閃卡", "翻一遍 " + c + " 张闪卡")}</button> : null}</div></div>;
 }

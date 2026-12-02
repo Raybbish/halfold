@@ -313,9 +313,22 @@ function backend(kind) {
     await ctx.close(); }
 
   /* ---------- the shared page ---------- */
-  { const be = backend('notes2'); be.d.sections[0].points[0].star = true; const { ctx, page } = await open(be, { at: '#/s/s1' });
+  { const be = backend('notes2'); be.d.sections[0].points[0].star = true; be.d.sections[0].points.push({ id: 'm1', t: null, text: 'Ann added this line.', mine: true });
+    const { ctx, page } = await open(be, { at: '#/s/s1' });
     const sh = await page.evaluate(() => ({ stars: document.querySelectorAll('.keystar').length, editable: document.querySelectorAll('[contenteditable]').length, edit: !!document.querySelector('.tools input[name=edit]'), save: !!document.getElementById('saveState') }));
     check('the shared page has no stars, nothing to edit and no save state', sh.stars === 0 && sh.editable === 0 && !sh.edit && !sh.save, sh);
+    /* The designer's 2026-11-26 round: a reader must not take the sharer's own line for the lecturer's, or for theirs. */
+    const by = await page.evaluate(() => ({ labels: [...document.querySelectorAll('.pt')].filter(p => /Added by the classmate who shared this/.test(p.innerText)).map(p => p.querySelector('.ptext').innerText), you: [...document.querySelectorAll('.pt .tag')].filter(x => /^(You|Your note)$/.test(x.textContent)).length, next: !!document.getElementById('nextstep') }));
+    check('on the shared page a line the sharer added says "Added by the classmate who shared this" (only that line, never "You"), and there is no nudge to the quiz', JSON.stringify(by.labels) === '["Ann added this line."]' && by.you === 0 && !by.next, by);
+    await ctx.close(); }
+
+  /* ---------- the end of the student's own notes ---------- */
+  { const be = backend('notes2'); const { ctx, page } = await open(be);
+    const nx = await page.evaluate(() => { const n = document.getElementById('nextstep'); return n && { head: n.querySelector('b').textContent, line: n.querySelector('p').textContent, btns: [...n.querySelectorAll('button')].map(b => b.textContent), print: n.classList.contains('noprint') }; });
+    await page.click('#nextstep [data-act=tocards]'); await page.waitForTimeout(300);
+    const tab = await page.locator('.tabs button.on').innerText();
+    check('after the own notes, "Read it? Now see what stayed." offers the flashcards (no quiz to take here), is left out of print, and its button opens the Flashcards tab',
+      !!nx && nx.head === 'Read it? Now see what stayed.' && nx.line === 'Testing yourself after reading does more for your memory than reading the notes again.' && JSON.stringify(nx.btns) === '["Go through 1 flashcard"]' && nx.print && /^Flashcards/.test(tab), { nx, tab });
     await ctx.close(); }
 
   /* ---------- a server without notes2 ---------- */
