@@ -1,5 +1,6 @@
 /* ---------- downloads made in the browser ----------
-   Markdown notes, Anki flashcards, the transcript as text, print to PDF, and exam dates as calendar files. */
+   Markdown notes, Anki flashcards, the transcript as text, print to PDF, and exam dates as calendar files. "Copy the
+   notes" (the designer's 2026-11-26 round) puts the Markdown notes on the clipboard as plain text, without the # and **. */
 import { fmt, oneLine, slug } from "../lib/helpers";
 import { bump } from "../lib/bus";
 import { S, cur, state } from "../state/app";
@@ -12,7 +13,11 @@ export function notesMarkdown() { const { l, c } = cur!, d = cur!.d!; let o = "#
   if (d.alerts.length) o += "\n## Dates and exam hints\n\n" + d.alerts.map(a => "- **" + a.kind + "** (" + fmt(a.t) + "): " + a.text).join("\n") + "\n";
   d.sections.forEach(s => { o += "\n## " + s.title + (s.slides ? " (" + s.slides + ")" : "") + "\n\n" + s.points.filter(p => p.text).map(p => "- " + (p.t != null ? "[" + fmt(p.t) + "] " : "") + (p.off ? "**Halfold:** " : "") + p.text + (zhText(p) ? "\n  - " + zhText(p) : "")).join("\n") + "\n"; });
   return o; }
-export function doExport(f: "pdf" | "md" | "anki" | "txt") { const { l, c } = cur!, d = cur!.d!, base = slug((c ? c.code + " " : "") + l.title); closeModal();
+/* The clipboard, or, where the browser has none (an older one, a page not served over https), a selected text area. */
+function copyText(text: string) { const fb = () => { const ta = document.createElement("textarea"); ta.value = text; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0"; document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); } catch (e) { /* nothing more to try */ } ta.remove(); };
+  try { navigator.clipboard.writeText(text).catch(fb); } catch (e) { fb(); } }
+export function doExport(f: "copy" | "pdf" | "md" | "anki" | "txt") { const { l, c } = cur!, d = cur!.d!, base = slug((c ? c.code + " " : "") + l.title); closeModal();
+  if (f === "copy") { copyText(notesMarkdown().replace(/\*\*/g, "").replace(/^#+ /gm, "")); toast("Notes copied. Paste them anywhere."); return; }
   if (f === "pdf") { Object.assign(state, { tab: "notes", onlyOff: false, edit: false, closed: new Set() }); bump(); setTimeout(() => window.print(), 200); return; }   // every topic open: a folded one would print without its notes
   if (f === "anki") return download(base + "-flashcards.txt", d.flashcards.map(x => oneLine(x.q) + "\t" + oneLine(x.a)).join("\n"), "text/plain");
   if (f === "txt") return download(base + "-transcript.txt", d.transcript.map(s => "[" + fmt(s.t) + "] " + s.text).join("\n\n"), "text/plain");

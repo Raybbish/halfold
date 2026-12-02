@@ -17,6 +17,7 @@ import { Home, Courses } from "./pages/Home";
 import { Course } from "./pages/Course";
 import { Settings } from "./pages/Settings";
 import { ReviewPack } from "./pages/ReviewPack";
+import { Keys } from "./pages/Keys";
 import { Review } from "./pages/Review";
 import { LecturePage } from "./pages/Lecture";
 import { Shared } from "./pages/Shared";
@@ -32,14 +33,14 @@ import { Pricing, Terms } from "./pages/Pricing";
 function page(a: string, b: string): ReactNode {
   return a === "home" ? <Home /> : a === "course" ? <Course id={b} /> : a === "courses" ? <Courses />
     : a === "lecture" ? <LecturePage id={b} /> : a === "s" ? <Shared id={b} /> : a === "new" ? <NewLecture />
-    : a === "live" ? <Live /> : a === "pack" ? <ReviewPack id={b} /> : a === "review" ? <Review /> : a === "find" ? <Find scope={b} /> : a === "settings" ? <Settings />
+    : a === "live" ? <Live /> : a === "pack" ? <ReviewPack id={b} /> : a === "keys" ? <Keys id={b} /> : a === "review" ? <Review /> : a === "find" ? <Find scope={b} /> : a === "settings" ? <Settings />
     : a === "help" ? <Help /> : a === "privacy" ? <Privacy /> : a === "plan" ? <PlanPage /> : a === "pricing" ? <Pricing /> : a === "terms" ? <Terms /> : a === "signin" ? <SignIn /> : a === "welcome" ? <Welcome /> : a === "" ? <Landing /> : <Shell active=""><Problem title="Page not found" text="That address does not match anything in Halfold." /></Shell>;
 }
 
 /* The browser tab's title for each page (kept from the Studio design of 2026-11-25, because the billing pages and editing
    a lecture's title in place set it too); a lecture's is its title, a course's its code. The landing and home pages keep
    the title in index.html. */
-const TITLES: Record<string, string> = { courses: "Courses", new: "New lecture", live: "Recording", review: "Review", settings: "Settings", help: "Help", privacy: "Privacy", signin: "Sign in to Halfold", welcome: "One more step", pack: "Exam review pack", plan: "Plan and recording time", pricing: "Pricing", terms: "How free time and paying work", find: "Find in your notes" };
+const TITLES: Record<string, string> = { courses: "Courses", new: "New lecture", live: "Recording", review: "Review", settings: "Settings", help: "Help", privacy: "Privacy", signin: "Sign in to Halfold", welcome: "One more step", pack: "Exam review pack", keys: "My key points", plan: "Plan and recording time", pricing: "Pricing", terms: "How free time and paying work", find: "Find in your notes" };
 const HOME_TITLE = document.title;
 function pageTitle() { const { a, b } = R;
   const l = view.loader === null && !S.error ? (a === "lecture" ? lecture(b) : a === "s" && S.shared[b] ? S.shared[b].lecture : undefined) : undefined;

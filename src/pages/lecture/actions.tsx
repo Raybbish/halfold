@@ -7,7 +7,8 @@ import { R, S, can, course, cur, dayMon, lecture, state, type Tab } from "../../
 import { commitActive } from "../../features/notes/edit";
 import { act, closeModal, toast, uploadDialog, uploadProgress } from "../../state/overlay";
 import { route } from "../../state/router";
-import { isZh, t } from "../../i18n";
+import { isZh, loc, t } from "../../i18n";
+import { plural } from "../../lib/helpers";
 import { pl, plPlay, plSeek, segAt } from "../../features/player/player";
 import { doExport } from "../../features/export";
 import { holdWatch, isFiling, watchSlides } from "../../features/notes/watch";
@@ -53,6 +54,17 @@ export function pick(i: number) { if (state.picked !== null || state.done) retur
 export function nextQ() { if (state.picked === null) return; if (state.qi + 1 < quizOrder().length) { state.qi++; state.picked = null; } else { state.done = true; progress(); } bump(); }
 export function restartQuiz() { Object.assign(state, { qi: 0, picked: null, score: 0, done: false, order: null, wrong: [] }); bump(); }
 export function retryMissed() { Object.assign(state, { order: state.wrong.slice(), qi: 0, picked: null, score: 0, done: false, wrong: [] }); bump(); }
+/* "Turn them into flashcards" (the designer's 2026-11-26 round): each question answered wrong becomes a card of this
+   lecture, so it comes back in Review. The front is the question, the back the right answer and why; with notes2 the card
+   keeps the question's moment of the lecture. A question that already has a card with the same front is left out, so the
+   button goes once every missed question has one. */
+export const missedCards = () => { const d = D(); return [...new Set(state.wrong)].map(i => d.quiz[i]).filter(q => q && !d.flashcards.some(f => f.q === q.q)); };
+export function missedToCards() { const qs = missedCards(); if (!qs.length) return;
+  act(async () => { const d = D(), id = C().l.id; let n = 0;
+    try { for (const q of qs) { const body = { q: q.q, a: q.opts[q.a] + (q.why ? "\n" + q.why : ""), ...(q.t != null && can("notes2") ? { t: q.t } : {}) }, c = await api.addCard(id, body);
+      d.flashcards.push(c && c.q ? c : body); n++; if (S.reviewCount != null) S.reviewCount++; } }
+    finally { bump(); }   // the cards made before a failure are shown, and the button stays for the rest
+    toast(loc(plural(n, "card") + " added. They will come up in Review.", "已加入 " + n + " 張閃卡，之後會在「溫習」裡出現。", "已加入 " + n + " 张闪卡，之后会在「复习」里出现。")); }); }
 
 /* Arrow keys and Space for flashcards, 1 to 9 and Enter for the quiz. Registered once in main.tsx. */
 export function onLectureKey(e: KeyboardEvent) {
@@ -62,9 +74,9 @@ export function onLectureKey(e: KeyboardEvent) {
   else if (state.tab === "quiz" && !state.done) { if (/^[1-9]$/.test(e.key)) pick(+e.key - 1); else if (e.key === "Enter" && tag !== "BUTTON") nextQ(); }
 }
 
-/* ---------- More menu: exports, add slides, edit title and course, delete ---------- */
+/* ---------- More menu: copy and exports, add slides, edit title and course, delete ---------- */
 export function moreMenu() { const au = C().d && C().d!.audio; openModal(() => <><h3 data-notr="">{C().l.title}</h3>{au && au.keptUntil && !au.expired ? <p className="small muted" style={css("margin-top:6px")}>{t("Recording kept until " + dayMon(au.keptUntil) + ".")}</p> : null}
-  <div style={css("display:grid;gap:8px;margin-top:14px")}><button className="btn plain" onClick={() => doExport("pdf")}>{t("Print or save notes as PDF")}</button><button className="btn plain" onClick={() => doExport("md")}>{t("Download notes as Markdown")}</button><button className="btn plain" onClick={() => doExport("anki")}>{t("Download flashcards for Anki")}</button><button className="btn plain" onClick={() => doExport("txt")}>{t("Download transcript as text")}</button>{C().d && C().d!.audio && C().d!.audio!.url ? <a className="btn plain" href={C().d!.audio!.url!} download="">{t("Download recording")}</a> : null}
+  <div style={css("display:grid;gap:8px;margin-top:14px")}>{C().d && C().d!.sections.some(s => s.points.length) ? <button className="btn plain" data-act="x-copy" onClick={() => doExport("copy")}>{t("Copy the notes")}</button> : null}<button className="btn plain" onClick={() => doExport("pdf")}>{t("Print or save notes as PDF")}</button><button className="btn plain" onClick={() => doExport("md")}>{t("Download notes as Markdown")}</button><button className="btn plain" onClick={() => doExport("anki")}>{t("Download flashcards for Anki")}</button><button className="btn plain" onClick={() => doExport("txt")}>{t("Download transcript as text")}</button>{C().d && C().d!.audio && C().d!.audio!.url ? <a className="btn plain" href={C().d!.audio!.url!} download="">{t("Download recording")}</a> : null}
     {C().d && !C().d!.slides.length && !isFiling(C().l.id) ? <button className="btn plain" onClick={() => { closeModal(); pickSlides(); }}>{t("Add slides")}</button> : null}<button className="btn plain" onClick={detailsModal}>{t("Edit title and course")}</button><button className="btn plain" style={css("color:var(--red)")} onClick={deleteModal}>{t("Delete lecture")}</button></div></>); }
 /* One dialog for the title and the course. Only what changed is sent. A new course drops the review packs of both courses
    from the store, so they load again with the lecture in its new place, and the exam dates of the lecture follow it. With
