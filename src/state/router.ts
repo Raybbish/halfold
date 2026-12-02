@@ -1,6 +1,6 @@
 /* ---------- router ----------
    Hash routes, the same addresses as sidenote.html: #/, #/signin, #/home, #/courses, #/course/:id, #/lecture/:id,
-   #/s/:id, #/new, #/live, #/pack/:id, #/review, #/settings, #/find and #/find/:courseId (Find in your notes), and the public #/help and #/privacy. route() keeps the original sign-in guard, data loading and
+   #/s/:id, #/new, #/live, #/pack/:id, #/keys/:courseId (My key points), #/review, #/settings, #/find and #/find/:courseId (Find in your notes), and the public #/help and #/privacy. route() keeps the original sign-in guard, data loading and
    race handling: routeSeq makes sure only the newest navigation draws its result.
    #/welcome is the profile and consents asked once after the first sign-in (pages/Profile.tsx): as in the designers'
    draft, a visit to the home page leads there while needsWelcome() says so.
@@ -20,6 +20,7 @@ import { needsWelcome } from "../pages/Profile";
 import { PROMO_RE, keepPromo, useSavedPromo } from "../features/billing";
 import { commitActive, drained, editPref, flushDel } from "../features/notes/edit";
 import { startFind } from "../features/find";
+import { loadKeys } from "../features/keys";
 
 export const PUBLIC = ["", "s", "signin", "help", "privacy", "pricing", "terms", "r"];
 /* Edit notes on a lecture: on by default with a mouse when notes are edited in place (notes2); the dialogs otherwise start off. */
@@ -38,9 +39,9 @@ export async function route() {
   if (changed) { plStop(); window.scrollTo(0, 0); if (a === "lecture" || a === "s") Object.assign(state, { tab: "notes", hit: null, pos: pendingPos || 0, fc: 0, flip: false, known: new Set(), qi: 0, picked: null, score: 0, done: false, onlyOff: false, zh: !!S.settings.zhDefault, tq: "", edit: editStart(), order: null, wrong: [], found: null, goFound: false, ask: null, closed: new Set(), onlyKey: false, actP: null, focusP: null, focusKey: null, goto: null }); setPendingPos(0); }
   const hit = changed && a === "lecture" && pendingPoint && pendingPoint.lecture === b ? pendingPoint : null; setPendingPoint(null);
   const place = changed && a === "lecture" ? pendingPlace : null; setPendingPlace(null);   // a topic or a line of the transcript opened from Find
-  const needHome = !PUBLIC.includes(a) && !S.homeLoaded, needLec = a === "lecture" && !(b in S.detail), needSh = a === "s" && !S.shared[b], needPack = a === "pack" && !S.pack[b], needRev = a === "review" && (changed || rv.fresh);
+  const needHome = !PUBLIC.includes(a) && !S.homeLoaded, needLec = a === "lecture" && !(b in S.detail), needSh = a === "s" && !S.shared[b], needPack = a === "pack" && !S.pack[b], needRev = a === "review" && (changed || rv.fresh), needKeys = a === "keys" && changed;
   /* While loading: the app's shell with a skeleton, or Hal in the middle of an empty page. */
-  if (needHome || needLec || needSh || needPack || needRev) { view.loader = S.homeLoaded && !PUBLIC.includes(a) ? "shell" : "center"; bump(); }
+  if (needHome || needLec || needSh || needPack || needRev || needKeys) { view.loader = S.homeLoaded && !PUBLIC.includes(a) ? "shell" : "center"; bump(); }
   try {
     /* reviewCount comes with it when the server counts the cards; a count made by the Review page stays when it does not. */
     if (needHome) { const r = await api.getHome(); Object.assign(S, r); S.settings = r.settings || S.settings; S.homeLoaded = true; S.features = r.features || []; session.save(); if (a === "lecture" || a === "s") { state.zh = !!S.settings.zhDefault; if (changed) state.edit = editStart(); }
@@ -52,6 +53,7 @@ export async function route() {
     if (a === "lecture") { const l = lecture(b); if (l && l.status === "processing") { if (S.detail[b]) watchSlides(b); else resumeWatch(b); } }
     if (needSh) S.shared[b] = await api.getShared(b);
     if (needPack) { S.pack[b] = await api.getReviewPack(b); if (S.pack[b]!.status === "processing") watchPack(b); }   // still being made (after a reload, say)
+    if (needKeys) await loadKeys(b);   // the notes of the course's lectures not opened yet, for their stars
     /* Review: every card not known yet, from the server, on each visit (cards known on a lecture page meanwhile drop out). */
     if (needRev) { rv.fresh = true; const r = await api.getReview(); rv.fresh = false; Object.assign(rv, { cards: r.cards, i: 0, flip: false, known: 0, total: r.cards.length }); S.reviewCount = r.cards.length; }   // fresh until it loads: "Try again" after a failure asks again
     if (changed && a === "lecture" && S.detail[b] && S.detail[b]!.progress) state.known = new Set(S.detail[b]!.progress!.known || []);

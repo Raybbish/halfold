@@ -30,6 +30,8 @@ EXPECT.retest = 18; SCRIPTS.push('retest');
 EXPECT.billing = 41; SCRIPTS.splice(SCRIPTS.indexOf('limits') + 1, 0, 'billing');
 // notes-edit.js (editing notes in place with notes2) and find.js (Find in your notes): the designer's round of 2026-11-26.
 EXPECT['notes-edit'] = 48; EXPECT.find = 29; SCRIPTS.push('notes-edit', 'find');
+// key-points.js: the rest of that round, added 2026-12-02 (My key points, quiz misses into flashcards, Copy the notes).
+EXPECT['key-points'] = 26; SCRIPTS.push('key-points');
 // profile.js (the profile and consents asked once after signing in, and in Settings), added on its own lines.
 EXPECT.profile = 18; SCRIPTS.splice(SCRIPTS.indexOf('signin') + 1, 0, 'profile');
 
