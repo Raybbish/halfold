@@ -148,7 +148,7 @@ npm test
 | `tests/help-privacy.js` | 12 | 联系邮箱（后端设了 `CONTACT_EMAIL` 时显示成邮件链接）；公开的 Help 和 Privacy 页、落地页顶栏和页脚；Help 只说这个应用有的功能 |
 | `tests/kept.js` | 9 | 保留我们自己的东西里别处没人盯着的几条：手机顶栏、底部导航、`#/courses`、"See plans"（到方案页）、分享窗口说明录音不公开（分享页不带链接、失败原因和来源由服务器测试 `server/test/links.test.ts` 盯着） |
 | `tests/limits.js` | 19 | 录音时长不够时的窗口（按 402/429 的 `reason`）：免费时长用完（在 `billing` 已经说用完时，开麦克风、选文件之前就弹）、余额用完、每周上限（付费方案和替全班录的课）、视频链接被拒；复习包不限；没有 `billing` 的服务器用原来的窗口；中文 |
-| `tests/billing.js` | 40 | 方案页 `#/plan`（免费时长、本月和余额、学期通、替全班录的课、推广码、自己的推广码和链接，不显示分成）、设置页只剩一行；先增值再用（`POST /billing/topup`、`POST /billing/payg {method:"balance"}`、`DELETE /billing/payg`、`POST /checkout`，Stripe 页面或“付款功能还没开通”）；`#/r/CODE`（登录页填好邀请码、邮箱登录第一次就发、登录后用一次）；登录的读者打开分享页带 token；`#/pricing`、`#/terms` 说先付后用；没登录时的公开页顶栏有 Hal 和 Sign in、`#/r/CODE` 的登录页用原来的外壳；方案页的中文（繁体）；没有银行卡、月底扣费和分成；繁简中文 |
+| `tests/billing.js` | 41 | 方案页 `#/plan`（免费时长、本月和余额、学期通、替全班录的课、推广码、自己的推广码和链接，不显示分成）、设置页只剩一行；先增值再用（`POST /billing/topup`、`POST /billing/payg {method:"balance"}`、`DELETE /billing/payg`、`POST /checkout`，Stripe 页面或“付款功能还没开通”）；`#/r/CODE`（登录页填好邀请码、邮箱登录第一次就发、登录后用一次）；登录的读者打开分享页带 token；`#/pricing`、`#/terms` 说先付后用；没登录时的公开页顶栏有 Hal 和 Sign in、`#/r/CODE` 的登录页用原来的外壳；方案页的中文（繁体）；没有银行卡、月底扣费和分成；简体里“方案”不变成“套餐”；繁简中文 |
 | `tests/formulas.js` | 7 | 笔记、中文解释、闪卡、测验里的公式显示成上下标，其他文字不当作标记 |
 | `tests/review-pack.js` | 7 | 复习包在后台制作：页面显示正在制作并自己检查，别的页面有带链接的提示，刷新后接着查，502 时说明，中文 |
 | `tests/slides-pack.js` | 20 | 只用课件做的学习包：新建课堂的 Slides only、首页和落地页和超额提示窗里的入口、"Hal is reading your slides"、学习包页面（没有时间、时间轴、逐字稿，每点标 Slide N）、列表里的 Slides 标记、失败和 Try again、服务器拒收 PDF、之后加录音和超额；中文 |
@@ -157,7 +157,7 @@ npm test
 | `tests/review.js` | 23 | 复习页：首页卡片和侧栏的数字、翻卡和键盘、记得和稍后、看完再来一遍、课堂页和复习页同步、出错提示、中文、示例数据、手机 |
 | `tests/profile.js` | 18 | 第一次登录后问一次的资料和两项同意（也在设置里）：学校从邮箱猜、七项资料一起存、跳过之后在首页提醒、换设备不再问、简体、示例模式 |
 | `tests/retest.js` | 18 | 2026-11-23 复测剩下的问题：中文界面的日期、中文解释默认开、课堂语言、示例笔记、等笔记时的标题、没有课件时没有 "Only what is not on the slides"、帮助页的登录一节、考试日期手动加 |
-| `tests/notes-edit.js` | 46 | 笔记就地编辑（服务器的 `features` 里有 `notes2` 时）：打字后离开就存、Enter 加一条、删除可撤销、星标、上下移动、恢复原文、改标题和要点、改闪卡，每个请求的字段和位置都核对；没有 `notes2` 的服务器仍是 "Edit notes" 加弹窗；课堂页用原来的样式（没有只在 2026-11-25 Studio 改版里才有的类）；中文；手机 |
+| `tests/notes-edit.js` | 48 | 笔记就地编辑（服务器的 `features` 里有 `notes2` 时）：打字后离开就存、Enter 加一条、删除可撤销、星标、上下移动、恢复原文、改标题和要点、改闪卡，每个请求的字段和位置都核对；笔记读完后的“看完了？测一下记住多少”；分享页上分享的同学自己加的笔记写着“分享这份笔记的同学写的”；没有 `notes2` 的服务器仍是 "Edit notes" 加弹窗；课堂页用原来的样式（没有只在 2026-11-25 Studio 改版里才有的类）；中文；手机 |
 | `tests/find.js` | 29 | `#/find`（在笔记里找）：从首页和课程页进入、按课堂分组、笔记、课题和逐字稿各自跳到那一处、繁体找到简体、没找到、不认识的课程、示例数据和真后端（`GET /search?find=1`）、简体、手机 |
 
 加上 `overflow5.js`、`printcheck.js` 和 `shots5.js`（390 和 375 两遍）。

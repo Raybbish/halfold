@@ -367,6 +367,9 @@ export const ZH: Record<string, string> = {
 export const ZH26: Record<string, readonly [string, string]> = {
   "Plan and usage": ["方案与用量", "方案與用量"],
   "Your plan": ["你的方案", "你的方案"],
+  "Read it? Now see what stayed.": ["看完了？测一下记住多少。", "看完了？測一下記住多少。"],
+  "Testing yourself after reading does more for your memory than reading the notes again.": ["看完自己测一遍，比把笔记再看一遍记得牢。", "看完自己測一遍，比把筆記再看一遍記得牢。"],
+  "Added by the classmate who shared this": ["分享这份笔记的同学写的", "分享這份筆記的同學寫的"],
   "Not saved yet. Halfold keeps trying.": ["还没保存上，Halfold 会继续尝试。", "還沒儲存上，Halfold 會繼續嘗試。"],
   "Saving": ["正在保存", "正在儲存"],
   "All changes saved": ["已全部保存", "已全部儲存"],
