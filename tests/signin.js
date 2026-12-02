@@ -2,12 +2,14 @@
 // Real-backend mode (fake API by request interception): the two steps and the requests sent, a wrong code, the invite code
 // field on the form from the start (test of 2026-11-18), an email new to Halfold (the server answers 403: the field is
 // marked and a note, not an error, says the code from the email is still good), Send a new code, Use another email, a
-// refused send, Chinese. Sample mode with SIGN_IN "email". Without SIGN_IN the page is the invite-code form of sidenote.html.
+// refused send, Chinese, an invite code bound to another address (the masked address it names stays as sent, in Simplified
+// Chinese too; test of 2026-11-22). Sample mode with SIGN_IN "email". Without SIGN_IN the page is the invite-code form of sidenote.html.
 const { chromium, ORIGIN, serve, setConfig } = require('./harness');
 const results = [];
 const check = (name, ok, detail) => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok || detail === undefined ? '' : '  -> ' + JSON.stringify(detail)}`); };
 const NEW = 'This email is new to Halfold. Enter your invite code to finish signing in. Used Halfold before? Enter the invite code you signed in with, and your lectures come with you.';
 const WRONG = 'That code is not right. Check the latest email from Halfold.';
+const BOUND = "That invite code is already used with j•••0@example.com. If that is your email, sign in with it instead: your lectures are there. If not, the code is someone else's, and you need a new one.";
 
 (async () => {
   const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
@@ -29,6 +31,7 @@ const WRONG = 'That code is not right. Check the latest email from Halfold.';
     if (p === '/session') {
       if (body.code !== '123456') return j({ message: WRONG }, 401);
       if (be.newEmail && !body.inviteCode) return j({ message: NEW }, 403);
+      if (be.bound && body.inviteCode) return j({ message: BOUND }, 403);
       return j({ token: 'tok', user: { name: body.name || 'Ann' } });
     }
     if (p === '/home') return j({ user: { name: 'Ann' }, courses: [], lectures: [], upcoming: [], settings: { classLanguage: 'en', zhDefault: false } });
@@ -96,6 +99,15 @@ const WRONG = 'That code is not right. Check the latest email from Halfold.';
     const zh2 = { form: await form(page), err: await page.locator('.need-note').innerText() };
     check('the email sign-in is in Chinese, the email address left as it is', zh1.includes('輸入你的電郵地址') && zh1.includes('發送登入碼') && zh2.form.includes('已把 6 位數登入碼寄到 chan@example.edu。') && zh2.form.includes('邀請碼')
       && zh2.form.includes('重新發送登入碼') && zh2.err.startsWith('這個電郵地址是第一次登入 Halfold。') && zh2.err.endsWith('電郵中的登入碼仍然有效。') && zh1.includes('邀請碼（只在第一次登入時需要）'), { zh1, zh2 });
+    await ctx.close(); }
+
+  { const { ctx, page } = await open(EMAIL, backend({ sent: [], newEmail: true, bound: true }));
+    await page.evaluate(() => window.__sidenote.setLang('zh-Hans'));
+    await page.fill('input[name=email]', 'hzz@example.com'); await page.fill('input[name=code]', 'gwii-yoac'); await submit(page); await page.waitForSelector('input[name=otp]');
+    await page.fill('input[name=otp]', '123456'); await submit(page); await page.waitForSelector('.err');
+    const got = { err: await page.locator('.err').innerText(), marked: await count(page, '.field.need input[name=code]'), note: await count(page, '.need-note'), otp: await page.inputValue('input[name=otp]') };
+    check('an invite code bound to another address: the error names that address, masked and left as sent, in Simplified Chinese; the field is marked', got.err === '这个邀请码已经和 j•••0@example.com 绑定。如果这是你的邮箱地址，请改用它登录，你的课堂都在那里；如果不是，这个邀请码已经是别人的，你需要一个新的邀请码。'
+      && got.marked === 1 && got.note === 0 && got.otp === '123456', got);
     await ctx.close(); }
 
   { const { ctx, page } = await open({ SIGN_IN: 'email' });

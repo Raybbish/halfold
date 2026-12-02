@@ -58,6 +58,7 @@ export const ZH: Record<string, string> = {
   "That code has expired. Ask for a new one.": "登入碼已過期。請重新索取。",
   "This email is new to Halfold. Enter your invite code to finish signing in. Used Halfold before? Enter the invite code you signed in with, and your lectures come with you.": "這個電郵地址是第一次登入 Halfold。請輸入邀請碼完成登入。以前用過 Halfold？輸入你以前登入用的邀請碼，你的課堂會一併保留。",
   "That invite code is not valid.": "邀請碼無效。", "That invite code is already used with another email address.": "這個邀請碼已經和另一個電郵地址綁定。",
+  "Too many wrong invite codes: the code from the email has stopped working. Ask for a new one.": "邀請碼錯了太多次，電郵中的登入碼已經失效。請重新索取。",
   "A code was sent to this address less than a minute ago. Check your inbox and spam folder, or ask again in a minute.": "一分鐘內已寄出登入碼。請查看收件匣和垃圾郵件，或一分鐘後再試。",
   "Halfold could not send the email just now. Try again in a moment.": "Halfold 暫時無法寄出電郵，請稍後再試。",
   /* shell */
@@ -605,6 +606,7 @@ export const ZHR: [RegExp, (m: RegExpMatchArray) => string | null][] = [
   [/^(\d+) of (\d+) marked as known$/, m => "已記得 " + m[1] + "／" + m[2] + " 張"],
   [/^(\d+) cards? to go over$/, m => m[1] + " 張閃卡待溫習"],
   [/^We sent a 6-digit code to (\S+@\S+)\. Check your inbox and spam folder\.$/, m => "已把 6 位數登入碼寄到 " + m[1] + "。請查看收件匣和垃圾郵件。"],
+  [/^That invite code is already used with (\S+@\S+)\. If that is your email, sign in with it instead: your lectures are there\. If not, the code is someone else's, and you need a new one\.$/, m => "這個邀請碼已經和 " + m[1] + " 綁定。如果這是你的電郵地址，請改用它登入，你的課堂都在那裡；如果不是，這個邀請碼已經是別人的，你需要一個新的邀請碼。"],
   [/^Recording stopped for about (\d+) seconds while Halfold was in the background\. Keep this page open with the screen on\.$/, m => "Halfold 在背景時，錄音停了大約 " + m[1] + " 秒。請保持這個頁面開啟、螢幕亮著。"],
   [/^Recording stopped for about (\d+) min while Halfold was in the background\. Keep this page open with the screen on\.$/, m => "Halfold 在背景時，錄音停了大約 " + m[1] + " 分鐘。請保持這個頁面開啟、螢幕亮著。"],
   [/^The recording of this lecture is kept until (.+?), which is today\. The notes stay after that\.$/, m => "這堂課的錄音保留到" + m[1] + "，也就是今天。之後筆記仍會保留。"],

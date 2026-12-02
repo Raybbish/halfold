@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ErrorReplySchema, HomeSchema, SessionReplySchema } from "../src/shapes";
-import { NEW_ADDRESS } from "../src/login";
+import { NEW_ADDRESS, maskEmail } from "../src/login";
 import { readyLecture, setup, type TestServer } from "./helpers";
 
 const isError = (r: { body: unknown }) => ErrorReplySchema.parse(r.body);
@@ -47,10 +47,39 @@ test("a new address: the code is emailed; signing in asks for an invite code onc
   /* A code works once. */
   assert.equal((await signIn(s, { email: "ann@example.edu", code, inviteCode: "CODE-A" })).status, 401);
 
-  /* An invite code is one account: it cannot be bound to a second address. */
+  /* An invite code is one account: it cannot be bound to a second address. The refusal names the address it is bound to,
+     masked, so a student who signed in with another email before knows which one to use, and a new student
+     given a used code knows it is not theirs (test of 2026-11-22). */
   await askCode(s, "eve@example.edu");
   const taken = await signIn(s, { email: "eve@example.edu", code: s.mailer.code("eve@example.edu"), inviteCode: "CODE-A" });
-  assert.equal(taken.status, 403); assert.equal(isError(taken).message, "That invite code is already used with another email address.");
+  assert.equal(taken.status, 403);
+  assert.equal(isError(taken).message, "That invite code is already used with a•••@example.edu. If that is your email, sign in with it instead: your lectures are there. If not, the code is someone else's, and you need a new one.");
+  assert.equal(s.store.userByEmail("eve@example.edu"), undefined);
+});
+
+test("the address an invite code is bound to is shown masked: the first letter, the last from five letters, the domain", () => {
+  assert.equal(maskEmail("jasper20020830@example.com"), "j•••0@example.com");
+  assert.equal(maskEmail("bobby@connect.hku.hk"), "b•••y@connect.hku.hk");
+  assert.equal(maskEmail("abcd@example.edu"), "a•••@example.edu");
+  assert.equal(maskEmail("a@example.edu"), "a•••@example.edu");
+});
+
+test("five wrong invite codes end the code from the email, so one code cannot be used to try invite codes on and on", async t => {
+  const s = setup(); t.after(() => s.close());
+  await askCode(s, "eve@example.edu");
+  const code = s.mailer.code("eve@example.edu")!, BAD = "That invite code is not valid.";
+  /* Sending no invite code is not a wrong try: that is the server asking for one. */
+  for (let i = 1; i <= 6; i++) assert.equal(isError(await signIn(s, { email: "eve@example.edu", code })).message, NEW_ADDRESS);
+  await signIn(s, { email: "ann@example.edu", code: "000000" });   // another address's tries are its own
+  for (let i = 1; i <= 3; i++) { const r = await signIn(s, { email: "eve@example.edu", code, inviteCode: "nope" + i }); assert.equal(r.status, 403); assert.equal(isError(r).message, BAD); }
+  /* An invite code bound to another address counts too. */
+  await askCode(s, "ann@example.edu");
+  assert.equal((await signIn(s, { email: "ann@example.edu", code: s.mailer.code("ann@example.edu"), inviteCode: "CODE-A" })).status, 200);
+  assert.equal((await signIn(s, { email: "eve@example.edu", code, inviteCode: "CODE-A" })).status, 403);
+  const fifth = await signIn(s, { email: "eve@example.edu", code, inviteCode: "nope5" });
+  assert.equal(fifth.status, 401); assert.equal(isError(fifth).message, "Too many wrong invite codes: the code from the email has stopped working. Ask for a new one.");
+  assert.equal(isError(await signIn(s, { email: "eve@example.edu", code, inviteCode: "CODE-B" })).message, "That code has expired. Ask for a new one.");   // even a good invite code now
+  assert.equal(s.store.userByCode("CODE-B")!.email, null);
 });
 
 test("a returning address signs in with the code alone and finds the lectures it had with its invite code", async t => {
