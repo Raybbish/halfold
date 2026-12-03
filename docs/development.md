@@ -135,7 +135,7 @@ npm test
 | `tests/slides-later.js` | 17 | 课后补传课件：上传有窗口，之后在后台把笔记放到课件下（笔记照常可读、有提示、刷新后接着查、在别的页面有带链接的提示）；学生自己的笔记保留、取消不删课 |
 | `tests/search.js` | 20 | 首页搜索全部笔记 |
 | `tests/sharing.js` | 7 | 分享：先说明、点 "Make the link" 才建链接；停止分享后旧链接重新向后端要；"You" 只标在自己的课里 |
-| `tests/signin.js` | 14 | 邮件验证码登录和邀请码（邀请码一栏从第一步就在，新邮箱时标出这一栏、不显示红字） |
+| `tests/signin.js` | 15 | 邮件验证码登录和邀请码（邀请码一栏从第一步就在，新邮箱时标出这一栏、不显示红字；邀请码已经绑了别的邮箱时，句子里打了码的邮箱照原样显示，简体中文也是） |
 | `tests/course-picker.js` | 9 | 新建课堂时选课程 |
 | `tests/failed-reason.js` | 7 | 视频链接等失败时显示后端给的原因（我们服务器自己的那几句在中文界面显示中文），重试，被拒的链接不留下空课堂 |
 | `tests/brand.js` | 19 | 改名 Halfold 和 Hal：页面上没有 "Halfnote"/"Sidenote"/"Sid"，logo（便利贴 Hal，表情跟着变）、favicon、标题 |

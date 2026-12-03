@@ -299,7 +299,7 @@
 后端的回复：
 
 - `POST /session/code`：邮箱格式不对 400；设了 `EMAIL_DOMAINS` 而邮箱不在其中 400；同一邮箱一分钟内再要 429（`A code was sent to this address less than a minute ago. ...`），一小时内超过 5 次 429；所有邮箱一小时内合计超过 `LOGIN_CODES_PER_HOUR` 429；发信失败 502。
-- `POST /session`：码不是 6 位数 400；码错 401（`That code is not right. ...`），错 5 次码作废；码过期（默认 10 分钟）401。码对但邮箱是新的、又没给邀请码：403（`This email is new to Sidenote. Enter your invite code ...`），码仍然有效，前端带上邀请码再发一次即可。邀请码无效 403；邀请码已经绑了别的邮箱 403。`inviteCode` 不是邀请码时，会当成学生的推广码或活动码：有效就新建一个账号绑上这个邮箱，并用掉这个码（送时长，一个码可以注册很多人）；码不存在、过期或用满回同样的 403 `That invite code is not valid.`。`SIGN_IN=invite` 不认推广码。
+- `POST /session`：码不是 6 位数 400；码错 401（`That code is not right. ...`），错 5 次码作废；码过期（默认 10 分钟）401。码对但邮箱是新的、又没给邀请码：403（`This email is new to Sidenote. Enter your invite code ...`），码仍然有效，前端带上邀请码再发一次即可。邀请码无效 403；邀请码已经绑了别的邮箱 403，句子里带上那个邮箱，打了码（名字的第一个字母，名字至少 5 个字母时再加最后一个，加完整的域名，如 `j•••0@example.com`：`That invite code is already used with j•••0@example.com. If that is your email, sign in with it instead: ...`），换了邮箱的老学生知道该用哪个登录。邀请码或推广码填错一次算一次错误尝试，和码错一起数：满 5 次，邮件里的码作废，回 401 `Too many wrong invite codes: the code from the email has stopped working. Ask for a new one.`（一封邮件的码不能拿来一直试邀请码和推广码；没填邀请码时的 403 不算）。`inviteCode` 不是邀请码时，会当成学生的推广码或活动码：有效就新建一个账号绑上这个邮箱，并用掉这个码（送时长，一个码可以注册很多人）；码不存在、过期或用满回同样的 403 `That invite code is not valid.`。`SIGN_IN=invite` 不认推广码。
 - 旧页面只发 `{ inviteCode, name }` 时回 400，提示刷新页面。
 - 登录 90 天不用（`SESSION_DAYS`）就失效，回 401，前端按原规则跳到登录页。
 
@@ -855,7 +855,7 @@ body `{ code }`（不分大小写，空格去掉），成功回 `{ billing }`（
 
 ### `POST /session`：推广码也能当邀请码
 
-`inviteCode` 不是邀请码时，会当成学生的推广码或活动码（第 8 节）：有效就新建一个账号绑上这个邮箱，同时用掉这个码（加时长、记下推荐人）；一个码可以注册很多人。码不存在、过期或用满，回同样的 403 `That invite code is not valid.`。注册时用过码的账号，之后 `POST /billing/promo` 回 409。
+`inviteCode` 不是邀请码时，会当成学生的推广码或活动码（第 8 节）：有效就新建一个账号绑上这个邮箱，同时用掉这个码（加时长、记下推荐人）；一个码可以注册很多人。码不存在、过期或用满，回同样的 403 `That invite code is not valid.`，也算一次错误尝试（错 5 次邮件里的码作废，见第 8 节的 `POST /session`）。注册时用过码的账号，之后 `POST /billing/promo` 回 409。
 
 ### `GET /shared/:id`、`POST /shared/:id/save`：记读者
 
